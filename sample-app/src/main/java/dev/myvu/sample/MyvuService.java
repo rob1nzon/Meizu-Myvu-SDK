@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.Handler;
+import android.os.Looper;
 
 import dev.myvu.sdk.ConnectionState;
 import dev.myvu.sdk.MyvuClient;
@@ -28,11 +30,36 @@ public class MyvuService extends Service {
     public static final String ACTION_START = "dev.myvu.sample.START";
     public static final String ACTION_STOP = "dev.myvu.sample.STOP";
     public static final String EXTRA_MAC = "mac";
+    public static final String EXTRA_RING_NAME = "ring_name";
+    public static final String RING_PREFS = "ring_remote";
+    public static final String PREF_RING_MAC = "mac";
+    public static final String PREF_RING_NAME = "name";
+    public static final String PREF_RING_ENABLED = "enabled";
 
     private static final String CHANNEL_ID = "myvu-connection";
     private static final int NOTIF_ID = 1;
 
     private static volatile MyvuClient client;
+    private RingRemote ring;
+    private final Handler ringHandler = new Handler(Looper.getMainLooper());
+    private String ringMac;
+    private String ringName;
+    private int ringReconnectAttempt;
+    private dev.myvu.sdk.weather.WeatherSync weather;
+    public static final String ACTION_WEATHER = "dev.myvu.sample.WEATHER";
+
+    private void configureWeather() {
+        if (weather != null) { weather.detach(); weather.shutdown(); weather = null; }
+        String place = getSharedPreferences("weather", MODE_PRIVATE).getString("place", "");
+        if (place == null || place.trim().isEmpty() || client == null) return;
+        weather = new dev.myvu.sdk.weather.WeatherSync(client,
+                new dev.myvu.sdk.weather.PlaceWeatherLocation(place.trim()));
+        weather.attach();
+        dev.myvu.sdk.util.SdkLog.log("weather: synchronization configured for " + place);
+    }
+    public static volatile Runnable ringAiTrigger;
+    public static final String ACTION_RING = "dev.myvu.sample.RING";
+    public static final String ACTION_RING_STOP = "dev.myvu.sample.RING_STOP";
 
     /** The active client, or null when the service is not running. */
     public static MyvuClient client() {
@@ -44,6 +71,7 @@ public class MyvuService extends Service {
         super.onCreate();
         if (client == null) {
             client = new MyvuClient(this, MyvuConfig.builder().build());
+            configureWeather();
             client.addListener(new MyvuClient.Listener() {
                 @Override
                 public void onConnectionStateChanged(ConnectionState state) {
@@ -51,6 +79,7 @@ public class MyvuService extends Service {
                 }
             });
         }
+        restoreRing();
     }
 
     @Override
@@ -63,6 +92,33 @@ public class MyvuService extends Service {
             return START_NOT_STICKY;
         }
 
+        if (ACTION_WEATHER.equals(action)) {
+            startForeground(NOTIF_ID, buildNotification(client.state().name()));
+            configureWeather();
+            return START_STICKY;
+        }
+        if (ACTION_RING_STOP.equals(action)) {
+            getSharedPreferences(RING_PREFS, MODE_PRIVATE).edit().putBoolean(PREF_RING_ENABLED, false).apply();
+            ringHandler.removeCallbacksAndMessages(null);
+            if (ring != null) { ring.close(); ring = null; }
+            dev.myvu.sdk.util.SdkLog.log("R08: auto-connect disabled");
+            return START_STICKY;
+        }
+        if (ACTION_RING.equals(action)) {
+            startForeground(NOTIF_ID, buildNotification("Ring remote"));
+            String mac = intent.getStringExtra(EXTRA_MAC);
+            if (mac == null) mac = getSharedPreferences(RING_PREFS, MODE_PRIVATE)
+                    .getString(PREF_RING_MAC, null);
+            String name = intent.getStringExtra(EXTRA_RING_NAME);
+            if (name == null) name = getSharedPreferences(RING_PREFS, MODE_PRIVATE)
+                    .getString(PREF_RING_NAME, "R08");
+            getSharedPreferences(RING_PREFS, MODE_PRIVATE).edit()
+                    .putString(PREF_RING_MAC, mac)
+                    .putString(PREF_RING_NAME, name)
+                    .putBoolean(PREF_RING_ENABLED, true).apply();
+            connectRing(mac, name);
+            return START_STICKY;
+        }
         startForeground(NOTIF_ID, buildNotification("Connecting..."));
         String mac = intent != null ? intent.getStringExtra(EXTRA_MAC) : null;
         if (mac != null) client.connect(mac); else client.connectAutoSearch();
@@ -73,11 +129,81 @@ public class MyvuService extends Service {
 
     @Override
     public void onDestroy() {
+        ringHandler.removeCallbacksAndMessages(null);
+        if (ring != null) ring.close();
+        if (weather != null) { weather.detach(); weather.shutdown(); weather = null; }
+        ringAiTrigger = null;
         if (client != null) {
             client.shutdown();
             client = null;
         }
         super.onDestroy();
+    }
+
+    private void restoreRing() {
+        android.content.SharedPreferences prefs = getSharedPreferences(RING_PREFS, MODE_PRIVATE);
+        if (!prefs.getBoolean(PREF_RING_ENABLED, false)) return;
+        connectRing(prefs.getString(PREF_RING_MAC, null), prefs.getString(PREF_RING_NAME, "R08"));
+    }
+
+    private void connectRing(String mac, String name) {
+        if (mac == null || mac.trim().isEmpty()) {
+            dev.myvu.sdk.util.SdkLog.warn("R08: no saved device; choose a ring in the app");
+            return;
+        }
+        ringHandler.removeCallbacksAndMessages(null);
+        if (ring != null) ring.close();
+        ringMac = mac;
+        ringName = name == null || name.trim().isEmpty() ? "R08" : name.trim();
+        final RingRemote[] holder = new RingRemote[1];
+        final RingRemote remote = new RingRemote(new RingRemote.Listener() {
+            @Override public void onGesture(int gesture) { handleRingGesture(gesture); }
+            @Override public void onReady() {
+                if (ring != holder[0]) return;
+                ringReconnectAttempt = 0;
+                getSharedPreferences(RING_PREFS, MODE_PRIVATE).edit()
+                        .putString(PREF_RING_MAC, ringMac)
+                        .putString(PREF_RING_NAME, ringName)
+                        .putBoolean(PREF_RING_ENABLED, true).apply();
+                dev.myvu.sdk.util.SdkLog.log("R08: saved " + ringName + " · " + ringMac);
+            }
+            @Override public void onDisconnected() {
+                if (ring != holder[0]) return;
+                ring = null;
+                scheduleRingReconnect();
+            }
+        });
+        holder[0] = remote;
+        ring = remote;
+        try { remote.connect(this, ringMac); }
+        catch (Exception e) {
+            ring = null;
+            dev.myvu.sdk.util.SdkLog.error("R08: connection failed", e);
+            scheduleRingReconnect();
+        }
+    }
+
+    private void scheduleRingReconnect() {
+        if (!getSharedPreferences(RING_PREFS, MODE_PRIVATE).getBoolean(PREF_RING_ENABLED, true)) return;
+        long[] delays = {2000, 5000, 10000, 30000};
+        long delay = delays[Math.min(ringReconnectAttempt++, delays.length - 1)];
+        dev.myvu.sdk.util.SdkLog.log("R08: reconnect in " + delay / 1000 + "s");
+        ringHandler.postDelayed(() -> connectRing(ringMac, ringName), delay);
+    }
+
+    private void handleRingGesture(int gesture) {
+        if (client == null || client.state() != ConnectionState.READY) return;
+        if (gesture == 4) {
+            Runnable trigger = ringAiTrigger;
+            if (trigger != null) trigger.run();
+            else dev.myvu.sdk.util.SdkLog.warn("R08: enable AI in the app first");
+            return;
+        }
+        client.trackpadStart();
+        if (gesture == 3) client.trackpadClick();
+        else if (gesture == 1 || gesture == 2) client.trackpadSwipe(
+                gesture == 1 ? 19 : 20, 100, 100, 100,
+                gesture == 1 ? 0 : 200, 0, gesture == 1 ? -600 : 600);
     }
 
     @Override

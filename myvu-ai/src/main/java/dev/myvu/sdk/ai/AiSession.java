@@ -256,6 +256,29 @@ public class AiSession {
 
     // ---------------------------------------------------------- triggers
 
+    /** Requests the official remote launch; only a real device trigger starts listening. */
+    private int remoteLaunchGeneration;
+    private boolean remoteLaunchPending;
+    public void requestVoiceStart() {
+        main.post(() -> {
+            if (client == null) { SdkLog.warn("AI remote start requires a bound client"); return; }
+            if (active || remoteLaunchPending) {
+                SdkLog.warn("AI remote start ignored: turn active or device trigger pending");
+                return;
+            }
+            final int launch = ++remoteLaunchGeneration;
+            remoteLaunchPending = true;
+            client.sendAction(AiProtocol.launchAssistant(), AiProtocol.PKG, AiProtocol.PKG);
+            SdkLog.log("AI remote start: code 110 sent; waiting for device trigger");
+            main.postDelayed(() -> {
+                if (remoteLaunchPending && launch == remoteLaunchGeneration) {
+                    remoteLaunchPending = false;
+                    SdkLog.warn("AI remote start: no device trigger after 8s; listening not started");
+                }
+            }, 8000);
+        });
+    }
+
     /** The AI button (code:3) or wake word (code:7). Safe from any thread. */
     public void onTrigger(final int triggerCode) {
         main.post(new Runnable() {
@@ -268,6 +291,8 @@ public class AiSession {
                     return;
                 }
                 lastTriggerAt = now;
+                remoteLaunchPending = false;
+                remoteLaunchGeneration++;
 
                 // A genuinely new press always wins: our view of the session goes
                 // stale whenever the user quits the AI page on the glasses, and
@@ -679,6 +704,8 @@ public class AiSession {
 
     /** Ends the conversation and returns the glasses to idle. */
     private void finish() {
+        remoteLaunchGeneration++;
+        remoteLaunchPending = false;
         if (!active) return;
         active = false;
         stopRequested = false;

@@ -47,6 +47,7 @@ public final class AiProtocol {
     public static final int CODE_VAD_EVENT = 104;         // phone -> glasses: speech bounds
     public static final int CODE_SYNC_VR_STATE = 106;     // phone -> glasses: VrState
     public static final int CODE_HOT_WORD_MANAGER = 107;  // phone -> glasses: end of turn
+    public static final int CODE_LAUNCH_GLASS_ASSISTANT = 110; // phone -> glasses: remote launch
     public static final int CODE_RECORD_DATA_TRANS = 109; // glasses -> phone: mic audio
     public static final int CODE_CHAT_GPT_RESPONSE = 122; // phone -> glasses: answer text
 
@@ -92,6 +93,11 @@ public final class AiProtocol {
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** Official VoiceAssistantApi.startAssistant(): code 110, null payload omitted by Gson. */
+    public static String launchAssistant() {
+        return message(CODE_LAUNCH_GLASS_ASSISTANT, null);
     }
 
     private static String message(int code, Object payload) {

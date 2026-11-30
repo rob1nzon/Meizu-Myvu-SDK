@@ -223,6 +223,17 @@ turn boundary, never mid-turn). `myvu-ai` implements this whole state machine;
 recognition and answering are delegated to `SpeechToText` / `LanguageModel` /
 `TtsEngine`.
 
+### Phone-initiated AI launch
+
+MYVU AR Android 2.40.68's `VoiceAssistantApi.startAssistant()` and the
+`LAUNCH_AI_ASSISTANT_ACTION` broadcast handler both send `code:110`
+(`CODE_LAUNCH_GLASS_ASSISTANT`) with a null payload via `Communicator`.
+The app's Gson configuration omits nulls: wire JSON is `{"code":110}`,
+addressed to `com.upuphone.ai.assistant`, not a launcher `open_app` action.
+The SDK requests this and waits for the device trigger; a timeout must not
+synthesize a trigger or claim recording has started. Confirm UI and incoming
+code:109 audio on hardware; static APK analysis is not live validation.
+
 ## Deliberately not implemented
 
 `do_recovery` (factory reset), `system_account`, `system_glass_active` /

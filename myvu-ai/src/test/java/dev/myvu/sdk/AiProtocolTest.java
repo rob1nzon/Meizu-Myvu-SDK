@@ -21,6 +21,14 @@ public class AiProtocolTest {
     }
 
     @Test
+    public void remoteLaunchMatchesOfficialAppWithoutPayload() throws Exception {
+        JSONObject m = parse(AiProtocol.launchAssistant());
+        assertEquals(110, m.getInt("code"));
+        assertEquals(1, m.length());
+        assertFalse(m.has("payload"));
+    }
+
+    @Test
     public void sessionAckCarriesSuccessAndSessionId() throws Exception {
         JSONObject m = parse(AiProtocol.sessionAck("sess-1"));
         assertEquals(4, m.getInt("code"));

@@ -1,5 +1,7 @@
 # MYVU Android SDK (unofficial)
 
+[![Android CI](https://github.com/rob1nzon/Meizu-Myvu-SDK/actions/workflows/android.yml/badge.svg)](https://github.com/rob1nzon/Meizu-Myvu-SDK/actions/workflows/android.yml)
+
 An unofficial Android SDK for **Meizu MYVU / Star Air** AR glasses (model
 XGA010C). It connects to the glasses, drives the teleprompter, notifications,
 system settings and trackpad, and optionally adds turn-by-turn navigation and a
@@ -220,6 +222,10 @@ SdkLog.setLogger((level, message, error) -> { /* route to your logger */ });
   battery-optimisation exemption for the connection to survive backgrounding.
 
 ## Building from source
+
+Every push and pull request runs unit tests and builds the sample APK in GitHub
+Actions. Download `MYVU-Connect-debug` from a successful workflow run to install
+the latest development build.
 
 ```
 ./gradlew build              # all modules + minified sample release (proves R8 rules)

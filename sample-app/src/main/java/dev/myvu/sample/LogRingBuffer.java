@@ -28,20 +28,27 @@ public class LogRingBuffer implements MyvuLogger {
     }
 
     private static final int CAPACITY = 1000;
+    private static final int EXPORT_CAPACITY = 5000;
 
     private final Deque<String> buffer = new ArrayDeque<>(CAPACITY);
+    private final Deque<String> exportBuffer = new ArrayDeque<>(EXPORT_CAPACITY);
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
     private final SimpleDateFormat stamp = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
     private final Handler main = new Handler(Looper.getMainLooper());
 
     @Override
     public void log(Level level, String message, Throwable error) {
-        if (level == Level.TRACE) return; // keep the pane readable
-        String prefix = level == Level.WARN || level == Level.ERROR ? "!! " : "";
+        String prefix = level == Level.TRACE ? ".. "
+                : level == Level.WARN || level == Level.ERROR ? "!! " : "";
         String detail = error != null
                 ? message + ": " + error.getClass().getSimpleName() + ": " + error.getMessage()
                 : message;
-        emit(stamp.format(new Date()) + "  " + prefix + detail);
+        String line = stamp.format(new Date()) + "  " + prefix + detail;
+        synchronized (exportBuffer) {
+            if (exportBuffer.size() >= EXPORT_CAPACITY) exportBuffer.removeFirst();
+            exportBuffer.addLast(line);
+        }
+        if (level != Level.TRACE) emit(line); // keep the on-screen pane readable
     }
 
     private void emit(final String line) {
@@ -61,6 +68,13 @@ public class LogRingBuffer implements MyvuLogger {
     public List<String> history() {
         synchronized (buffer) {
             return new ArrayList<>(buffer);
+        }
+    }
+
+    /** Full diagnostic history, including verbose TRACE lines hidden from the pane. */
+    public List<String> exportHistory() {
+        synchronized (exportBuffer) {
+            return new ArrayList<>(exportBuffer);
         }
     }
 
