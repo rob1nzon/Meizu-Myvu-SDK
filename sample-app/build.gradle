@@ -2,6 +2,8 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+def releaseStorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+
 android {
     namespace 'dev.myvu.sample'
     compileSdk 34
@@ -23,12 +25,24 @@ android {
                 "\"${project.findProperty('groqApiKey') ?: ''}\""
     }
 
+    signingConfigs {
+        release {
+            if (releaseStorePath) {
+                storeFile file(releaseStorePath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
     buildTypes {
         release {
             // Minification stays ON here on purpose: the release build proves the
             // SDK's consumer-rules.pro keeps the reflection paths alive under R8.
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (releaseStorePath) signingConfig signingConfigs.release
         }
     }
 
