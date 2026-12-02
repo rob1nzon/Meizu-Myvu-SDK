@@ -29,6 +29,11 @@ public class MyvuService extends Service {
 
     public static final String ACTION_START = "dev.myvu.sample.START";
     public static final String ACTION_STOP = "dev.myvu.sample.STOP";
+    public static final String ACTION_RECONNECT = "dev.myvu.sample.RECONNECT";
+    public static final String ACTION_AI_REFRESH = "dev.myvu.sample.AI_REFRESH";
+    public static final String ACTION_AI_VOICE = "dev.myvu.sample.AI_VOICE";
+    public static final String ACTION_AI_STOP = "dev.myvu.sample.AI_STOP";
+    public static final String ACTION_AI_CLEAR = "dev.myvu.sample.AI_CLEAR";
     public static final String EXTRA_MAC = "mac";
     public static final String EXTRA_RING_NAME = "ring_name";
     public static final String RING_PREFS = "ring_remote";
@@ -40,6 +45,7 @@ public class MyvuService extends Service {
     private static final int NOTIF_ID = 1;
 
     private static volatile MyvuClient client;
+    private static volatile AssistantController assistant;
     private RingRemote ring;
     private final Handler ringHandler = new Handler(Looper.getMainLooper());
     private String ringMac;
@@ -66,16 +72,29 @@ public class MyvuService extends Service {
         return client;
     }
 
+    public static String assistantStatus() {
+        AssistantController current = assistant;
+        return current == null ? "запускается" : current.status();
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         if (client == null) {
             client = new MyvuClient(this, MyvuConfig.builder().build());
+            assistant = new AssistantController(this, client);
+            ringAiTrigger = () -> {
+                AssistantController current = assistant;
+                if (current != null) current.requestVoiceStart();
+            };
             configureWeather();
             client.addListener(new MyvuClient.Listener() {
                 @Override
                 public void onConnectionStateChanged(ConnectionState state) {
                     updateNotification(state.name());
+                    if (state == ConnectionState.READY && assistant != null) {
+                        assistant.attachWhenReady();
+                    }
                 }
             });
         }
@@ -95,6 +114,30 @@ public class MyvuService extends Service {
         if (ACTION_WEATHER.equals(action)) {
             startForeground(NOTIF_ID, buildNotification(client.state().name()));
             configureWeather();
+            return START_STICKY;
+        }
+        if (ACTION_AI_REFRESH.equals(action)) {
+            startForeground(NOTIF_ID, buildNotification(client.state().name()));
+            if (assistant != null) assistant.reload();
+            return START_STICKY;
+        }
+        if (ACTION_AI_VOICE.equals(action)) {
+            startForeground(NOTIF_ID, buildNotification(client.state().name()));
+            if (assistant != null) assistant.requestVoiceStart();
+            return START_STICKY;
+        }
+        if (ACTION_AI_STOP.equals(action)) {
+            if (assistant != null) assistant.stopListening();
+            return START_STICKY;
+        }
+        if (ACTION_AI_CLEAR.equals(action)) {
+            if (assistant != null) assistant.clearHistory();
+            return START_STICKY;
+        }
+        if (ACTION_RECONNECT.equals(action)) {
+            startForeground(NOTIF_ID, buildNotification("Reconnecting..."));
+            client.disconnect();
+            new Handler(Looper.getMainLooper()).postDelayed(client::connectAutoSearch, 500);
             return START_STICKY;
         }
         if (ACTION_RING_STOP.equals(action)) {
@@ -121,7 +164,9 @@ public class MyvuService extends Service {
         }
         startForeground(NOTIF_ID, buildNotification("Connecting..."));
         String mac = intent != null ? intent.getStringExtra(EXTRA_MAC) : null;
-        if (mac != null) client.connect(mac); else client.connectAutoSearch();
+        if (client.state() == ConnectionState.IDLE || client.state() == ConnectionState.FAILED) {
+            if (mac != null) client.connect(mac); else client.connectAutoSearch();
+        }
         // START_STICKY: the OS restarts us after being killed, and onCreate
         // rebuilds the client. The connection re-establishes on next start.
         return START_STICKY;
@@ -132,6 +177,7 @@ public class MyvuService extends Service {
         ringHandler.removeCallbacksAndMessages(null);
         if (ring != null) ring.close();
         if (weather != null) { weather.detach(); weather.shutdown(); weather = null; }
+        if (assistant != null) { assistant.shutdown(); assistant = null; }
         ringAiTrigger = null;
         if (client != null) {
             client.shutdown();

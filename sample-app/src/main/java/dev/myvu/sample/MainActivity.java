@@ -22,11 +22,8 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
 
-import dev.myvu.sample.ai.OpenAiLanguageModel;
-import dev.myvu.sample.ai.OpenAiSpeechToText;
 import dev.myvu.sdk.ConnectionState;
 import dev.myvu.sdk.MyvuClient;
-import dev.myvu.sdk.ai.AiSession;
 import dev.myvu.sdk.util.SdkLog;
 
 import java.io.File;
@@ -48,35 +45,27 @@ import java.util.Locale;
 public class MainActivity extends AppCompatActivity implements LogRingBuffer.Listener {
 
     private static final LogRingBuffer LOG = new LogRingBuffer();
-    private static final String AI_PREFS = "ai_credentials";
-    private static final String PREF_STT_ENDPOINT = "stt_endpoint";
-    private static final String PREF_STT_MODEL = "stt_model";
-    private static final String PREF_LLM_ENDPOINT = "llm_endpoint";
-    private static final String PREF_LLM_MODEL = "llm_model";
-    private static final String PREF_LLM_AUTH = "llm_authorization";
-    private static final String DEFAULT_LLM_ENDPOINT =
-            "https://ai.rob1nzon.ru/v1/chat/completions";
-    private static final String DEFAULT_LLM_MODEL = "oxcoder";
-    private static final String DEFAULT_STT_ENDPOINT =
-            "https://ai.rob1nzon.ru/v1/audio/transcriptions";
-    private static final String DEFAULT_STT_MODEL = "gigaam-rnnt";
-
     static {
         // Route the SDK's diagnostics into our on-screen pane.
         SdkLog.setLogger(LOG);
     }
 
     private TextView statusView;
+    private TextView assistantView;
     private TextView logView;
     private ScrollView logScroll;
-    private AiSession ai;
-    private OpenAiLanguageModel activeLlm;
-    private boolean autoDialogue;
+    private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable statusRefresh = new Runnable() {
+        @Override public void run() {
+            if (assistantView != null) assistantView.setText("AI · " + MyvuService.assistantStatus());
+            uiHandler.postDelayed(this, 1000);
+        }
+    };
 
     private final MyvuClient.Listener stateListener = new MyvuClient.Listener() {
         @Override
         public void onConnectionStateChanged(ConnectionState state) {
-            runOnUiThread(() -> statusView.setText("Status: " + state));
+            runOnUiThread(() -> statusView.setText("ОЧКИ · " + state));
         }
     };
 
@@ -93,12 +82,17 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         LOG.addListener(this);
         for (String line : LOG.history()) appendLine(line);
         MyvuClient client = MyvuService.client();
-        if (client != null) client.addListener(stateListener);
+        if (client != null) {
+            client.addListener(stateListener);
+            statusView.setText("ОЧКИ · " + client.state());
+        }
+        uiHandler.post(statusRefresh);
     }
 
     @Override
     protected void onStop() {
         LOG.removeListener(this);
+        uiHandler.removeCallbacks(statusRefresh);
         MyvuClient client = MyvuService.client();
         if (client != null) client.removeListener(stateListener);
         super.onStop();
@@ -113,85 +107,48 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(32), dp(20), dp(24));
         page.addView(root);
-        heading(root, "MYVU  /  CONNECT", 28);
-        heading(root, "Твой мир. Перед глазами.", 14);
-        statusView = heading(root, "●  IDLE", 18);
-        section(root, "01   ОЧКИ");
-        root.addView(button("Подключить очки", v -> {
-            MyvuService.start(this, null);
-            appendLine(">> starting connection");
-        }));
-        root.addView(button("Отключить", v -> MyvuService.stop(this)));
-        section(root, "02   УВЕДОМЛЕНИЯ");
-        root.addView(button("Доступ к уведомлениям", v -> startActivity(
-                new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+        heading(root, "MYVU CONNECT", 28);
+        heading(root, "Подключил — и забыл.", 14);
+        statusView = heading(root, "ОЧКИ · запускаются", 18);
+        assistantView = heading(root, "AI · запускается", 14);
+
+        section(root, "ОСНОВНОЕ");
+        root.addView(button("Говорить сейчас", v -> serviceAction(MyvuService.ACTION_AI_VOICE)));
+        root.addView(button("Переподключить очки", v -> serviceAction(MyvuService.ACTION_RECONNECT)));
+
+        section(root, "НА ОЧКАХ");
         android.widget.Switch mirror = new android.widget.Switch(this);
-        mirror.setText("Передавать выбранные уведомления");
+        mirror.setText("Уведомления");
         mirror.setTextColor(0xffe6edf7);
         mirror.setPadding(dp(8), dp(12), dp(8), dp(12));
         mirror.setChecked(getSharedPreferences("push", MODE_PRIVATE).getBoolean("enabled", false));
         mirror.setOnCheckedChangeListener((view, checked) -> getSharedPreferences("push", MODE_PRIVATE)
                 .edit().putBoolean("enabled", checked).apply());
         root.addView(mirror);
-        root.addView(button("Выбрать приложения", v -> selectNotificationApps()));
         android.widget.Switch navigation = new android.widget.Switch(this);
-        navigation.setText("Навигация · Яндекс / Google / 2ГИС"); navigation.setTextColor(0xffe6edf7);
+        navigation.setText("Навигация · Яндекс / Google / 2ГИС");
+        navigation.setTextColor(0xffe6edf7);
+        navigation.setPadding(dp(8), dp(12), dp(8), dp(12));
         navigation.setChecked(getSharedPreferences("push", MODE_PRIVATE).getBoolean("navigation", false));
         navigation.setOnCheckedChangeListener((view, enabled) -> getSharedPreferences("push", MODE_PRIVATE)
                 .edit().putBoolean("navigation", enabled).apply());
         root.addView(navigation);
-        root.addView(button("Проверить стрелки HUD · стоя на месте", v -> calibrateArrows()));
-        root.addView(button("Тест на очках", v -> withClient(c ->
-                c.showNotification("MYVU Connect", "Уведомления перед глазами"))));
-        section(root, "КОЛЬЦО · COLMI R08");
+
+        section(root, "КОЛЬЦО");
         android.content.SharedPreferences ringPrefs = getSharedPreferences(MyvuService.RING_PREFS, MODE_PRIVATE);
         String savedRingMac = ringPrefs.getString(MyvuService.PREF_RING_MAC, null);
         String savedRingName = ringPrefs.getString(MyvuService.PREF_RING_NAME, "R08");
-        if (savedRingMac != null) root.addView(button("Подключить " + savedRingName,
-                v -> connectSelectedRing(savedRingMac, savedRingName)));
-        root.addView(button(savedRingMac == null ? "Подключить сопряжённое R08" : "Выбрать другое сопряжённое R08",
-                v -> selectPairedRing()));
-        root.addView(button("Найти новое кольцо", v -> scanRing()));
-        android.widget.Switch ringAuto = new android.widget.Switch(this);
-        ringAuto.setText("Автоподключение кольца"); ringAuto.setTextColor(0xffe6edf7);
-        ringAuto.setChecked(ringPrefs.getBoolean(MyvuService.PREF_RING_ENABLED, false));
-        ringAuto.setOnCheckedChangeListener((view, enabled) -> {
-            if (enabled && savedRingMac != null) connectSelectedRing(savedRingMac, savedRingName);
-            else if (enabled) { view.setChecked(false); selectPairedRing(); }
-            else startService(new Intent(this, MyvuService.class).setAction(MyvuService.ACTION_RING_STOP));
-        });
-        root.addView(ringAuto);
-        section(root, "03   АССИСТЕНТ");
-        root.addView(button("Настроить AI и распознавание", v -> showAiKeyDialog()));
-        root.addView(button("Включить AI", v -> enableAi()));
-        android.widget.Switch auto = new android.widget.Switch(this);
-        auto.setText("Автодиалог · экспериментально"); auto.setTextColor(0xffe6edf7);
-        auto.setOnCheckedChangeListener((view, enabled) -> {
-            autoDialogue = enabled;
-            if (ai != null) ai.setSpokenFollowUpTurns(enabled);
-            Toast.makeText(this, enabled ? "После ответа микрофон включится снова. Стоп — кнопкой ниже" : "Автодиалог выключен", Toast.LENGTH_LONG).show();
-        });
-        root.addView(auto);
-        root.addView(button("Говорить · микрофон очков", v -> {
-            if (ai != null) ai.requestVoiceStart(); else Toast.makeText(this, "Сначала включи AI / локальный режим", Toast.LENGTH_SHORT).show();
-        }));
-        root.addView(button("Стоп · завершить прослушивание", v -> { if (ai != null) ai.stop(); }));
-        root.addView(button("Новый диалог · очистить историю", v -> {
-            if (ai != null) ai.stop();
-            if (activeLlm != null) MODEL_WORKER.execute(() -> { activeLlm.clearHistory(); runOnUiThread(() -> appendLine("AI: history cleared")); });
-        }));
-        root.addView(button("Переводчик · текст → язык", v -> translateText()));
-        root.addView(button("Скачать GigaAM v3 · 305 МБ", v -> downloadGiga()));
-        root.addView(button("Локальные команды + AI", v -> enableOffline()));
-        section(root, "ПОГОДА");
-        root.addView(button("Город / обновить погоду", v -> configureWeather()));
-        section(root, "04   УПРАВЛЕНИЕ");
-        root.addView(button("Суфлёр", v -> withClient(c -> c.openTeleprompter(
-                "Добро пожаловать в MYVU Connect!", "MYVU"))));
-        root.addView(button("Яркость · максимум", v -> withClient(c -> c.setBrightness(10))));
-        root.addView(button("Яркость · минимум", v -> withClient(c -> c.setBrightness(2))));
-        root.addView(button("Синхронизировать время", v -> withClient(c -> c.syncTime())));
-        section(root, "05   ДИАГНОСТИКА");
+        String ringLabel = savedRingMac == null ? "Подключить кольцо" : savedRingName + " · настроить";
+        root.addView(button(ringLabel, v -> showRingMenu(savedRingMac, savedRingName)));
+
+        section(root, "НАСТРОЙКИ");
+        root.addView(button("AI и распознавание", v -> showAiKeyDialog()));
+        root.addView(button("Приложения для уведомлений", v -> selectNotificationApps()));
+        root.addView(button("Доступ к уведомлениям", v -> startActivity(
+                new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+        root.addView(button("Погода", v -> configureWeather()));
+
+        section(root, "ДИАГНОСТИКА");
         root.addView(button("Отправить логи", v -> exportLogs()));
         logView = new TextView(this);
         logView.setTextColor(0xff91a4bf);
@@ -199,7 +156,13 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         logView.setTypeface(android.graphics.Typeface.MONOSPACE);
         logScroll = new ScrollView(this);
         logScroll.addView(logView);
-        root.addView(logScroll, new LinearLayout.LayoutParams(-1, dp(180)));
+        logScroll.setVisibility(View.GONE);
+        root.addView(logScroll, new LinearLayout.LayoutParams(-1, dp(160)));
+        root.addView(button("Показать технический лог", v -> {
+            boolean show = logScroll.getVisibility() != View.VISIBLE;
+            logScroll.setVisibility(show ? View.VISIBLE : View.GONE);
+            ((Button) v).setText(show ? "Скрыть технический лог" : "Показать технический лог");
+        }));
         return page;
     }
 
@@ -388,8 +351,6 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
 
     @Override protected void onDestroy() {
         stopRingScan();
-        MyvuService.ringAiTrigger = null;
-        if (ai != null) { ai.detach(); ai.stop(); }
         super.onDestroy();
     }
 
@@ -422,48 +383,31 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
 
     // ------------------------------------------------------------ actions
 
-    private void withClient(ClientAction action) {
-        MyvuClient client = MyvuService.client();
-        if (client == null || client.state() != ConnectionState.READY) {
-            Toast.makeText(this, "Not connected yet", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        action.run(client);
+    private void serviceAction(String action) {
+        androidx.core.content.ContextCompat.startForegroundService(this,
+                new Intent(this, MyvuService.class).setAction(action));
     }
 
-    private interface ClientAction {
-        void run(MyvuClient client);
-    }
-
-    private void enableAi() {
-        MyvuClient client = MyvuService.client();
-        if (client == null || client.state() != ConnectionState.READY) {
-            Toast.makeText(this, "Connect first", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (ai != null) {
-            Toast.makeText(this, "AI already enabled", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        String sttEndpoint = preference(PREF_STT_ENDPOINT, DEFAULT_STT_ENDPOINT);
-        String sttModel = preference(PREF_STT_MODEL, DEFAULT_STT_MODEL);
-        String endpoint = preference(PREF_LLM_ENDPOINT, DEFAULT_LLM_ENDPOINT);
-        String model = preference(PREF_LLM_MODEL, DEFAULT_LLM_MODEL);
-        String authorization = preference(PREF_LLM_AUTH, "");
-        OpenAiSpeechToText stt = new OpenAiSpeechToText(
-                sttEndpoint, sttModel, authorization);
-        OpenAiLanguageModel llm = new OpenAiLanguageModel(endpoint, model, authorization);
-        if (!stt.isReady() || !llm.isReady()) {
-            appendLine("!! configure STT and AI endpoints first");
-            showAiKeyDialog();
-            return;
-        }
-        activeLlm = llm;
-        ai = new AiSession(this, client, stt, llm, null);
-        ai.setSpokenFollowUpTurns(autoDialogue);
-        ai.attach();
-        MyvuService.ringAiTrigger = () -> { if (ai != null) ai.requestVoiceStart(); };
-        appendLine(">> AI assistant attached (press the glasses' AI button)");
+    private void showRingMenu(String savedMac, String savedName) {
+        java.util.ArrayList<String> actions = new java.util.ArrayList<>();
+        if (savedMac != null) actions.add("Переподключить " + savedName);
+        actions.add("Выбрать сопряжённое R08");
+        actions.add("Найти новое кольцо");
+        if (savedMac != null) actions.add("Отключить автоподключение");
+        new AlertDialog.Builder(this).setTitle("Кольцо · COLMI R08")
+                .setItems(actions.toArray(new String[0]), (dialog, index) -> {
+                    String selected = actions.get(index);
+                    if (selected.startsWith("Переподключить")) {
+                        connectSelectedRing(savedMac, savedName);
+                    } else if (selected.startsWith("Выбрать")) {
+                        selectPairedRing();
+                    } else if (selected.startsWith("Найти")) {
+                        scanRing();
+                    } else {
+                        serviceAction(MyvuService.ACTION_RING_STOP);
+                        Toast.makeText(this, "Автоподключение кольца выключено", Toast.LENGTH_SHORT).show();
+                    }
+                }).setNegativeButton("Закрыть", null).show();
     }
 
     private static final java.util.concurrent.ExecutorService MODEL_WORKER = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -478,96 +422,24 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
                         try {
                             dev.myvu.sample.ai.LocalGigaSpeech stt = new dev.myvu.sample.ai.LocalGigaSpeech(getApplicationContext());
                             stt.download(percent -> { if (percent % 10 == 0) runOnUiThread(() -> appendLine("GigaAM download: " + percent + "%")); });
-                            runOnUiThread(() -> appendLine("GigaAM: SHA-256 проверен, модель готова"));
+                            runOnUiThread(() -> {
+                                appendLine("GigaAM: SHA-256 проверен, модель готова");
+                                serviceAction(MyvuService.ACTION_AI_REFRESH);
+                            });
                         } catch (Exception e) { runOnUiThread(() -> appendLine("GigaAM download failed: " + e.getMessage())); }
                         finally { downloadingModel = false; }
                     });
                 }).show();
     }
-    private void enableOffline() {
-        MyvuClient client = MyvuService.client();
-        if (client == null || client.state() != ConnectionState.READY) {
-            Toast.makeText(this, "Сначала подключи очки", Toast.LENGTH_SHORT).show(); return;
-        }
-        dev.myvu.sample.ai.LocalGigaSpeech stt = new dev.myvu.sample.ai.LocalGigaSpeech(this);
-        if (!stt.isReady()) { downloadGiga(); return; }
-        if (ai != null) { ai.detach(); ai.stop(); }
-        activeLlm = new OpenAiLanguageModel(preference(PREF_LLM_ENDPOINT, DEFAULT_LLM_ENDPOINT),
-                preference(PREF_LLM_MODEL, DEFAULT_LLM_MODEL), preference(PREF_LLM_AUTH, ""));
-        ai = new AiSession(this, client, stt, new dev.myvu.sample.ai.OfflineCommands(this, client, activeLlm), null);
-        ai.setSpokenFollowUpTurns(autoDialogue);
-        ai.attach();
-        MyvuService.ringAiTrigger = () -> { if (ai != null) ai.requestVoiceStart(); };
-        appendLine("OFFLINE: ярче / темнее / громче / тише / следующая / предыдущая / выбрать / синхронизировать время");
-        appendLine("LOCAL + AI: команды локально; остальные фразы отправляются в AI. Ответить → текст → отправить/отмена, каждую фразу — новым нажатием AI.");
-    }
-
-    private void calibrateArrows() {
-        final MyvuClient client = MyvuService.client();
-        if (client == null || client.state() != ConnectionState.READY) {
-            Toast.makeText(this, "Сначала подключи очки", Toast.LENGTH_SHORT).show(); return;
-        }
-        String[] options = {"Тест SDK: налево · код 3", "Тест SDK: направо · код 2", "Закрыть HUD"};
-        new AlertDialog.Builder(this).setTitle("Только на месте · тест, не маршрут")
-                .setItems(options, (dialog, index) -> {
-                    try {
-                        if (index == 2) client.sendAction(dev.myvu.sdk.nav.NavCommands.buildStop(),
-                                dev.myvu.sdk.nav.NavCommands.FRAME_TARGET_PKG, dev.myvu.sdk.nav.NavCommands.SOURCE_PKG);
-                        else {
-                            int code = index == 0 ? 3 : 2;
-                            String label = index == 0 ? "ТЕСТ НАЛЕВО" : "ТЕСТ НАПРАВО";
-                            client.sendAction(dev.myvu.sdk.nav.NavCommands.buildStart(code,0,0,0,label,20,"",0,0,0,0,0,false,false),
-                                    dev.myvu.sdk.nav.NavCommands.LAUNCH_TARGET_PKG, dev.myvu.sdk.nav.NavCommands.SOURCE_PKG);
-                            client.connectionHandler().postDelayed(() -> {
-                                try { client.sendAction(dev.myvu.sdk.nav.NavCommands.buildNaviInfo(code,0,0,0,label,20,"",0,0,0,0),
-                                        dev.myvu.sdk.nav.NavCommands.FRAME_TARGET_PKG, dev.myvu.sdk.nav.NavCommands.SOURCE_PKG); }
-                                catch (Exception e) { SdkLog.warn("HUD calibration update failed"); }
-                            }, 1500);
-                            client.connectionHandler().postDelayed(() -> {
-                                try { client.sendAction(dev.myvu.sdk.nav.NavCommands.buildStop(),
-                                        dev.myvu.sdk.nav.NavCommands.FRAME_TARGET_PKG, dev.myvu.sdk.nav.NavCommands.SOURCE_PKG); }
-                                catch (Exception ignored) {}
-                            }, 15000);
-                        }
-                    } catch (Exception e) { appendLine("HUD test failed: " + e.getMessage()); }
-                }).setNegativeButton("Отмена", null).show();
-    }
-
-    private void translateText() {
-        EditText language = textField("На какой язык", "English");
-        EditText input = textField("Текст для перевода", ""); input.setSingleLine(false);
-        LinearLayout fields = new LinearLayout(this); fields.setOrientation(LinearLayout.VERTICAL);
-        fields.setPadding(dp(20), dp(8), dp(20), dp(8)); fields.addView(language); fields.addView(input);
-        new AlertDialog.Builder(this).setTitle("Перевод через твой AI")
-                .setMessage("Текст отправляется в настроенный AI. Нужен интернет; результат появится на телефоне и подключённых очках.")
-                .setView(fields).setNegativeButton("Отмена", null).setPositiveButton("Перевести", (d, w) -> {
-                    String text = input.getText().toString().trim(); String lang = language.getText().toString().trim();
-                    if (text.isEmpty() || lang.isEmpty()) return;
-                    MODEL_WORKER.execute(() -> {
-                        try {
-                            OpenAiLanguageModel translator = new OpenAiLanguageModel(
-                                    preference(PREF_LLM_ENDPOINT, DEFAULT_LLM_ENDPOINT), preference(PREF_LLM_MODEL, DEFAULT_LLM_MODEL), preference(PREF_LLM_AUTH, ""));
-                            String result = translator.reply("Translate the following text into " + lang
-                                    + ". Output only the translation, without explanations:\n" + text);
-                            runOnUiThread(() -> {
-                                new AlertDialog.Builder(this).setTitle("Перевод").setMessage(result).setPositiveButton("OK", null).show();
-                                MyvuClient client = MyvuService.client();
-                                if (client != null && client.state() == ConnectionState.READY)
-                                    client.openTeleprompter(result, "Перевод");
-                            });
-                        } catch (Exception e) { runOnUiThread(() -> Toast.makeText(this, "Перевод недоступен: " + e.getMessage(), Toast.LENGTH_LONG).show()); }
-                    });
-                }).show();
-    }
-
     private String preference(String key, String fallback) {
-        String value = getSharedPreferences(AI_PREFS, MODE_PRIVATE).getString(key, fallback);
+        String value = getSharedPreferences(AssistantController.PREFS, MODE_PRIVATE)
+                .getString(key, fallback);
         return value == null ? fallback : value.trim();
     }
 
     private void showAiKeyDialog() {
-        SharedPreferences prefs = getSharedPreferences(AI_PREFS, MODE_PRIVATE);
-        boolean hasAuth = !preference(PREF_LLM_AUTH, "").isEmpty();
+        SharedPreferences prefs = getSharedPreferences(AssistantController.PREFS, MODE_PRIVATE);
+        boolean hasAuth = !preference(AssistantController.PREF_LLM_AUTH, "").isEmpty();
 
         LinearLayout fields = new LinearLayout(this);
         fields.setOrientation(LinearLayout.VERTICAL);
@@ -575,12 +447,13 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         fields.setPadding(pad, dp(8), pad, 0);
 
         EditText sttEndpoint = textField("STT audio-transcriptions URL",
-                preference(PREF_STT_ENDPOINT, DEFAULT_STT_ENDPOINT));
+                preference(AssistantController.PREF_STT_ENDPOINT, AssistantController.DEFAULT_STT_ENDPOINT));
         EditText sttModel = textField("STT model",
-                preference(PREF_STT_MODEL, DEFAULT_STT_MODEL));
+                preference(AssistantController.PREF_STT_MODEL, AssistantController.DEFAULT_STT_MODEL));
         EditText endpoint = textField("AI chat-completions URL",
-                preference(PREF_LLM_ENDPOINT, DEFAULT_LLM_ENDPOINT));
-        EditText model = textField("AI model", preference(PREF_LLM_MODEL, DEFAULT_LLM_MODEL));
+                preference(AssistantController.PREF_LLM_ENDPOINT, AssistantController.DEFAULT_LLM_ENDPOINT));
+        EditText model = textField("AI model", preference(
+                AssistantController.PREF_LLM_MODEL, AssistantController.DEFAULT_LLM_MODEL));
         EditText auth = secretField("AI auth: token or user:password"
                 + (hasAuth ? " (saved)" : ""));
         fields.addView(sttEndpoint);
@@ -595,7 +468,7 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
                         + "The same auth protects both endpoints. Leave saved auth blank to keep it.")
                 .setView(fields)
                 .setNegativeButton("Cancel", null)
-                .setNeutralButton("Clear", null)
+                .setNeutralButton("Локальная речь", null)
                 .setPositiveButton("Save", null)
                 .create();
 
@@ -607,24 +480,26 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
                 String modelValue = model.getText().toString().trim();
                 String authValue = auth.getText().toString().trim();
                 SharedPreferences.Editor edit = prefs.edit();
-                if (!sttEndpointValue.isEmpty()) edit.putString(PREF_STT_ENDPOINT, sttEndpointValue);
-                if (!sttModelValue.isEmpty()) edit.putString(PREF_STT_MODEL, sttModelValue);
-                if (!endpointValue.isEmpty()) edit.putString(PREF_LLM_ENDPOINT, endpointValue);
-                if (!modelValue.isEmpty()) edit.putString(PREF_LLM_MODEL, modelValue);
-                if (!authValue.isEmpty()) edit.putString(PREF_LLM_AUTH, authValue);
+                if (!sttEndpointValue.isEmpty()) edit.putString(AssistantController.PREF_STT_ENDPOINT, sttEndpointValue);
+                if (!sttModelValue.isEmpty()) edit.putString(AssistantController.PREF_STT_MODEL, sttModelValue);
+                if (!endpointValue.isEmpty()) edit.putString(AssistantController.PREF_LLM_ENDPOINT, endpointValue);
+                if (!modelValue.isEmpty()) edit.putString(AssistantController.PREF_LLM_MODEL, modelValue);
+                if (!authValue.isEmpty()) edit.putString(AssistantController.PREF_LLM_AUTH, authValue);
                 edit.apply();
-                boolean ready = !preference(PREF_STT_ENDPOINT, DEFAULT_STT_ENDPOINT).isEmpty()
-                        && !preference(PREF_STT_MODEL, DEFAULT_STT_MODEL).isEmpty()
-                        && !preference(PREF_LLM_ENDPOINT, DEFAULT_LLM_ENDPOINT).isEmpty()
-                        && !preference(PREF_LLM_MODEL, DEFAULT_LLM_MODEL).isEmpty();
+                boolean ready = !preference(AssistantController.PREF_STT_ENDPOINT, AssistantController.DEFAULT_STT_ENDPOINT).isEmpty()
+                        && !preference(AssistantController.PREF_STT_MODEL, AssistantController.DEFAULT_STT_MODEL).isEmpty()
+                        && !preference(AssistantController.PREF_LLM_ENDPOINT, AssistantController.DEFAULT_LLM_ENDPOINT).isEmpty()
+                        && !preference(AssistantController.PREF_LLM_MODEL, AssistantController.DEFAULT_LLM_MODEL).isEmpty();
                 Toast.makeText(this, ready ? "AI keys saved" : "Both keys are required",
                         Toast.LENGTH_SHORT).show();
-                if (ready) dialog.dismiss();
+                if (ready) {
+                    serviceAction(MyvuService.ACTION_AI_REFRESH);
+                    dialog.dismiss();
+                }
             });
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-                prefs.edit().clear().apply();
-                Toast.makeText(this, "AI keys cleared", Toast.LENGTH_SHORT).show();
                 dialog.dismiss();
+                downloadGiga();
             });
         });
         dialog.show();
@@ -665,11 +540,12 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
                 out.write("connectionState=" + (client == null ? "NO_CLIENT" : client.state()) + "\n");
                 out.write("bluetoothConnectPermission=" + permissionState(Manifest.permission.BLUETOOTH_CONNECT) + "\n");
                 out.write("bluetoothScanPermission=" + permissionState(Manifest.permission.BLUETOOTH_SCAN) + "\n");
-                out.write("sttEndpoint=" + preference(PREF_STT_ENDPOINT, DEFAULT_STT_ENDPOINT) + "\n");
-                out.write("sttModel=" + preference(PREF_STT_MODEL, DEFAULT_STT_MODEL) + "\n");
-                out.write("llmEndpoint=" + preference(PREF_LLM_ENDPOINT, DEFAULT_LLM_ENDPOINT) + "\n");
-                out.write("llmModel=" + preference(PREF_LLM_MODEL, DEFAULT_LLM_MODEL) + "\n");
-                out.write("llmAuthConfigured=" + !preference(PREF_LLM_AUTH, "").isEmpty() + "\n");
+                out.write("assistantStatus=" + MyvuService.assistantStatus() + "\n");
+                out.write("sttEndpoint=" + preference(AssistantController.PREF_STT_ENDPOINT, AssistantController.DEFAULT_STT_ENDPOINT) + "\n");
+                out.write("sttModel=" + preference(AssistantController.PREF_STT_MODEL, AssistantController.DEFAULT_STT_MODEL) + "\n");
+                out.write("llmEndpoint=" + preference(AssistantController.PREF_LLM_ENDPOINT, AssistantController.DEFAULT_LLM_ENDPOINT) + "\n");
+                out.write("llmModel=" + preference(AssistantController.PREF_LLM_MODEL, AssistantController.DEFAULT_LLM_MODEL) + "\n");
+                out.write("llmAuthConfigured=" + !preference(AssistantController.PREF_LLM_AUTH, "").isEmpty() + "\n");
                 out.write("\n--- SDK log (includes TRACE) ---\n");
                 for (String line : LOG.exportHistory()) out.write(line + "\n");
             }
@@ -707,6 +583,8 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         }
         if (!needed.isEmpty()) {
             requestPermissions(needed.toArray(new String[0]), 1);
+        } else {
+            MyvuService.start(this, null);
         }
     }
 
@@ -727,6 +605,7 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
                 return;
             }
         }
+        MyvuService.start(this, null);
     }
 
     // --------------------------------------------------------------- log
