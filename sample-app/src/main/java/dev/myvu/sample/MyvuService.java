@@ -95,6 +95,7 @@ public class MyvuService extends Service {
                     if (state == ConnectionState.READY && assistant != null) {
                         assistant.attachWhenReady();
                     }
+                    syncRingWithGlasses(state);
                 }
             });
         }
@@ -159,7 +160,14 @@ public class MyvuService extends Service {
                     .putString(PREF_RING_MAC, mac)
                     .putString(PREF_RING_NAME, name)
                     .putBoolean(PREF_RING_ENABLED, true).apply();
-            connectRing(mac, name);
+            ringMac = mac;
+            ringName = name;
+            if (client != null && client.state() == ConnectionState.READY) {
+                connectRing(mac, name);
+            } else {
+                suspendRingUntilGlassesReady();
+                dev.myvu.sdk.util.SdkLog.log("R08: saved; waiting for glasses");
+            }
             return START_STICKY;
         }
         startForeground(NOTIF_ID, buildNotification("Connecting..."));
@@ -192,7 +200,9 @@ public class MyvuService extends Service {
         String mac = prefs.getString(PREF_RING_MAC, null);
         String name = prefs.getString(PREF_RING_NAME, "R08");
         if (mac != null && !mac.trim().isEmpty()) {
-            connectRing(mac, name);
+            ringMac = mac;
+            ringName = name;
+            connectRingWhenGlassesReady();
             return;
         }
         java.util.List<android.bluetooth.BluetoothDevice> paired = RingRemote.bondedRings(this);
@@ -207,12 +217,20 @@ public class MyvuService extends Service {
         prefs.edit().putString(PREF_RING_MAC, mac).putString(PREF_RING_NAME, name)
                 .putBoolean(PREF_RING_ENABLED, true).apply();
         dev.myvu.sdk.util.SdkLog.log("R08: using already-paired " + name + " · " + mac);
-        connectRing(mac, name);
+        ringMac = mac;
+        ringName = name;
+        connectRingWhenGlassesReady();
     }
 
     private void connectRing(String mac, String name) {
         if (mac == null || mac.trim().isEmpty()) {
             dev.myvu.sdk.util.SdkLog.warn("R08: no saved device; choose a ring in the app");
+            return;
+        }
+        if (client == null || client.state() != ConnectionState.READY) {
+            ringMac = mac;
+            ringName = name;
+            dev.myvu.sdk.util.SdkLog.log("R08: glasses are not ready; connection deferred");
             return;
         }
         ringHandler.removeCallbacksAndMessages(null);
@@ -249,10 +267,36 @@ public class MyvuService extends Service {
 
     private void scheduleRingReconnect() {
         if (!getSharedPreferences(RING_PREFS, MODE_PRIVATE).getBoolean(PREF_RING_ENABLED, true)) return;
+        if (client == null || client.state() != ConnectionState.READY) return;
         long[] delays = {2000, 5000, 10000, 30000};
         long delay = delays[Math.min(ringReconnectAttempt++, delays.length - 1)];
         dev.myvu.sdk.util.SdkLog.log("R08: reconnect in " + delay / 1000 + "s");
         ringHandler.postDelayed(() -> connectRing(ringMac, ringName), delay);
+    }
+
+    private void syncRingWithGlasses(ConnectionState state) {
+        if (state == ConnectionState.READY) {
+            connectRingWhenGlassesReady();
+        } else {
+            suspendRingUntilGlassesReady();
+        }
+    }
+
+    private void connectRingWhenGlassesReady() {
+        if (client == null || client.state() != ConnectionState.READY || ring != null) return;
+        android.content.SharedPreferences prefs = getSharedPreferences(RING_PREFS, MODE_PRIVATE);
+        if (prefs.contains(PREF_RING_ENABLED) && !prefs.getBoolean(PREF_RING_ENABLED, false)) return;
+        if (ringMac == null || ringMac.trim().isEmpty()) return;
+        connectRing(ringMac, ringName);
+    }
+
+    private void suspendRingUntilGlassesReady() {
+        ringHandler.removeCallbacksAndMessages(null);
+        ringReconnectAttempt = 0;
+        if (ring == null) return;
+        ring.close();
+        ring = null;
+        dev.myvu.sdk.util.SdkLog.log("R08: gestures disabled until glasses reconnect");
     }
 
     private void handleRingGesture(int gesture) {
