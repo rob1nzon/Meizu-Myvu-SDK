@@ -275,7 +275,7 @@ public class NavSession {
 
     /**
      * Sends a single navi_info frame with an arbitrary icon value, for
-     * calibrating the provisional IcMap against what the lens actually draws.
+     * checking the stock HERE ManeuverAction mapping against the lens.
      */
     public void sendCalibrationFrame(int ic, String roadName) {
         try {

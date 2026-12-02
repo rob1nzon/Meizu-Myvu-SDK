@@ -47,8 +47,9 @@ public class NavigationTest {
     @Test
     public void maneuverTypeTakesPriorityOverModifier() {
         // A roundabout with a "right" modifier is still a roundabout icon.
-        assertEquals(9, IcMap.forManeuver("roundabout", "right"));
-        assertEquals(2, IcMap.forManeuver("turn", "right"));
+        assertEquals(IcMap.RIGHT_ROUNDABOUT_ENTER, IcMap.forManeuver("roundabout", "right"));
+        assertEquals(IcMap.RIGHT_TURN, IcMap.forManeuver("turn", "right"));
+        assertEquals(37, IcMap.roundaboutExit(2, true));
     }
 
     @Test
@@ -68,9 +69,9 @@ public class NavigationTest {
         verts.add(new Route.Vertex(0.003, 0.0, 333));
 
         List<Route.Step> steps = Arrays.asList(
-                new Route.Step(1, "First Road", 222, 30, "depart", "", 0),
-                new Route.Step(2, "Second Road", 111, 15, "turn", "right", 222),
-                new Route.Step(15, "", 0, 0, "arrive", "", 333));
+                new Route.Step(IcMap.DEPART, "First Road", 222, 30, "depart", "", 0),
+                new Route.Step(IcMap.RIGHT_TURN, "Second Road", 111, 15, "turn", "right", 222),
+                new Route.Step(IcMap.ARRIVE, "", 0, 0, "arrive", "", 333));
 
         return new Route(steps, 333, 45, verts);
     }
@@ -83,7 +84,7 @@ public class NavigationTest {
         assertEquals(222, s.remainingM, 1.0);
         assertFalse(s.offRoute);
         assertNotNull(s.nextStep);
-        assertEquals("the turn ahead, not the one behind", 2, s.nextStep.ic);
+        assertEquals("the turn ahead, not the one behind", IcMap.RIGHT_TURN, s.nextStep.ic);
         assertEquals(111, s.distToNextM, 1.0);
     }
 

@@ -14,6 +14,12 @@ final class NavigationNotificationParser {
             "(?iu)(\\d+(?:[.,]\\d+)?)\\s*(?:ч(?:ас(?:а|ов)?)?|h(?:ours?)?)(?=\\s|$|[.,;:·])");
     private static final Pattern MINUTES = Pattern.compile(
             "(?iu)(\\d+)\\s*(?:мин(?:ут(?:а|ы)?)?|min(?:utes?)?)(?=\\s|$|[.,;:·])");
+    private static final Pattern ROUNDABOUT_EXIT = Pattern.compile(
+            "(?iu)(?:кругов|кольц|roundabout|rotary).*?(?:"
+                    + "(\\d{1,2})|"
+                    + "(перв(?:ый|ом)|втор(?:ой|ом)|трет(?:ий|ьем)|четверт(?:ый|ом)|пят(?:ый|ом)|"
+                    + "шест(?:ой|ом)|седьм(?:ой|ом)|восьм(?:ой|ом)|девят(?:ый|ом)|десят(?:ый|ом))"
+                    + ")\\s*(?:съезд|exit)");
 
     static final class Frame {
         final int icon;
@@ -62,16 +68,29 @@ final class NavigationNotificationParser {
     }
 
     private static int iconFor(String text) {
-        if (has(text, "прибы", "финиш", "destination", "arrive")) return 15;
-        if (has(text, "разворот", "разверн", "u-turn", "uturn")) return 8;
-        if (has(text, "кругов", "кольц", "roundabout", "rotary")) return 9;
-        if (has(text, "резко направо", "sharp right")) return 6;
-        if (has(text, "резко налево", "sharp left")) return 7;
-        if (has(text, "правее", "slight right", "keep right")) return 4;
-        if (has(text, "левее", "slight left", "keep left")) return 5;
-        if (has(text, "направо", "вправо", "right")) return 2;
-        if (has(text, "налево", "влево", "left")) return 3;
+        if (has(text, "прибы", "финиш", "destination", "arrive")) return IcMap.ARRIVE;
+        if (has(text, "разворот", "разверн", "u-turn", "uturn")) return IcMap.LEFT_U_TURN;
+        if (has(text, "кругов", "кольц", "roundabout", "rotary")) {
+            int exit = roundaboutExit(text);
+            return exit > 0 ? IcMap.roundaboutExit(exit, true) : IcMap.RIGHT_ROUNDABOUT_ENTER;
+        }
+        if (has(text, "резко направо", "sharp right")) return IcMap.SHARP_RIGHT_TURN;
+        if (has(text, "резко налево", "sharp left")) return IcMap.SHARP_LEFT_TURN;
+        if (has(text, "правее", "slight right", "keep right")) return IcMap.SLIGHT_RIGHT_TURN;
+        if (has(text, "левее", "slight left", "keep left")) return IcMap.SLIGHT_LEFT_TURN;
+        if (has(text, "направо", "вправо", "right")) return IcMap.RIGHT_TURN;
+        if (has(text, "налево", "влево", "left")) return IcMap.LEFT_TURN;
         return IcMap.DEFAULT_IC;
+    }
+
+    private static int roundaboutExit(String text) {
+        Matcher m = ROUNDABOUT_EXIT.matcher(text);
+        if (!m.find()) return 0;
+        if (m.group(1) != null) return Integer.parseInt(m.group(1));
+        String word = m.group(2);
+        String[] stems = {"перв", "втор", "трет", "четверт", "пят", "шест", "седьм", "восьм", "девят", "десят"};
+        for (int i = 0; i < stems.length; i++) if (word.startsWith(stems[i])) return i + 1;
+        return 0;
     }
 
     private static String bestInstruction(String heading, String detail) {

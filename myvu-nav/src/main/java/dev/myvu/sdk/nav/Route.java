@@ -7,7 +7,7 @@ public class Route {
 
     /** One maneuver along the route. */
     public static class Step {
-        /** Glasses arrow-icon value (see IcMap -- provisional). */
+        /** Glasses arrow-icon value (a stock HERE ManeuverAction value; see IcMap). */
         public final int ic;
         /** Road you travel AFTER this maneuver. */
         public final String road;
