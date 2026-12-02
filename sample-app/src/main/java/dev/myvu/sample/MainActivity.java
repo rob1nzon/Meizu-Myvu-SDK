@@ -149,13 +149,15 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         String savedRingName = ringPrefs.getString(MyvuService.PREF_RING_NAME, "R08");
         if (savedRingMac != null) root.addView(button("Подключить " + savedRingName,
                 v -> connectSelectedRing(savedRingMac, savedRingName)));
-        root.addView(button(savedRingMac == null ? "Найти кольцо R08" : "Сменить кольцо R08", v -> scanRing()));
+        root.addView(button(savedRingMac == null ? "Подключить сопряжённое R08" : "Выбрать другое сопряжённое R08",
+                v -> selectPairedRing()));
+        root.addView(button("Найти новое кольцо", v -> scanRing()));
         android.widget.Switch ringAuto = new android.widget.Switch(this);
         ringAuto.setText("Автоподключение кольца"); ringAuto.setTextColor(0xffe6edf7);
         ringAuto.setChecked(ringPrefs.getBoolean(MyvuService.PREF_RING_ENABLED, false));
         ringAuto.setOnCheckedChangeListener((view, enabled) -> {
             if (enabled && savedRingMac != null) connectSelectedRing(savedRingMac, savedRingName);
-            else if (enabled) { view.setChecked(false); scanRing(); }
+            else if (enabled) { view.setChecked(false); selectPairedRing(); }
             else startService(new Intent(this, MyvuService.class).setAction(MyvuService.ACTION_RING_STOP));
         });
         root.addView(ringAuto);
@@ -271,6 +273,39 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         } catch (RuntimeException e) {
             SdkLog.error("R08: service start failed", e);
             Toast.makeText(this, "Не удалось запустить подключение: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void selectPairedRing() {
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED) { requestPermissions(); return; }
+        try {
+            java.util.List<android.bluetooth.BluetoothDevice> devices = RingRemote.bondedRings(this);
+            if (devices.isEmpty()) {
+                new AlertDialog.Builder(this).setTitle("Сопряжённое R08 не найдено")
+                        .setMessage("Сначала сопряги кольцо в системных настройках Bluetooth. BLE-поиск нужен только для нового кольца.")
+                        .setNegativeButton("Закрыть", null)
+                        .setPositiveButton("Найти новое", (d, which) -> scanRing()).show();
+                return;
+            }
+            if (devices.size() == 1) {
+                android.bluetooth.BluetoothDevice device = devices.get(0);
+                connectSelectedRing(device.getAddress(), device.getName() == null ? "R08" : device.getName());
+                return;
+            }
+            CharSequence[] labels = new CharSequence[devices.size()];
+            for (int i = 0; i < devices.size(); i++) {
+                android.bluetooth.BluetoothDevice device = devices.get(i);
+                labels[i] = (device.getName() == null ? "R08" : device.getName()) + " · " + device.getAddress();
+            }
+            new AlertDialog.Builder(this).setTitle("Сопряжённые кольца")
+                    .setItems(labels, (dialog, index) -> {
+                        android.bluetooth.BluetoothDevice device = devices.get(index);
+                        connectSelectedRing(device.getAddress(), device.getName() == null ? "R08" : device.getName());
+                    }).setNegativeButton("Закрыть", null).show();
+        } catch (SecurityException e) {
+            SdkLog.error("R08: paired device access denied", e);
+            requestPermissions();
         }
     }
 

@@ -142,8 +142,26 @@ public class MyvuService extends Service {
 
     private void restoreRing() {
         android.content.SharedPreferences prefs = getSharedPreferences(RING_PREFS, MODE_PRIVATE);
-        if (!prefs.getBoolean(PREF_RING_ENABLED, false)) return;
-        connectRing(prefs.getString(PREF_RING_MAC, null), prefs.getString(PREF_RING_NAME, "R08"));
+        if (prefs.contains(PREF_RING_ENABLED) && !prefs.getBoolean(PREF_RING_ENABLED, false)) return;
+        String mac = prefs.getString(PREF_RING_MAC, null);
+        String name = prefs.getString(PREF_RING_NAME, "R08");
+        if (mac != null && !mac.trim().isEmpty()) {
+            connectRing(mac, name);
+            return;
+        }
+        java.util.List<android.bluetooth.BluetoothDevice> paired = RingRemote.bondedRings(this);
+        if (paired.size() != 1) {
+            dev.myvu.sdk.util.SdkLog.log("R08: paired candidates=" + paired.size()
+                    + (paired.isEmpty() ? "; select one in the app" : "; choose one in the app"));
+            return;
+        }
+        android.bluetooth.BluetoothDevice device = paired.get(0);
+        mac = device.getAddress();
+        name = device.getName() == null ? "R08" : device.getName();
+        prefs.edit().putString(PREF_RING_MAC, mac).putString(PREF_RING_NAME, name)
+                .putBoolean(PREF_RING_ENABLED, true).apply();
+        dev.myvu.sdk.util.SdkLog.log("R08: using already-paired " + name + " · " + mac);
+        connectRing(mac, name);
     }
 
     private void connectRing(String mac, String name) {

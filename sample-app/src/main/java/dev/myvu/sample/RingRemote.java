@@ -5,6 +5,9 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import dev.myvu.sdk.util.SdkLog;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
 /** R08 touch-only remote. No firmware, health, binding or reset commands. */
@@ -33,6 +36,32 @@ public final class RingRemote {
     private long lastGesture;
     private int initStep;
     public RingRemote(Listener listener) { this.listener = listener; }
+
+    /** Returns only already-paired R08/COLMI devices; no BLE scan is started. */
+    public static List<BluetoothDevice> bondedRings(Context context) {
+        if (android.os.Build.VERSION.SDK_INT >= 31
+                && context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return Collections.emptyList();
+        BluetoothManager manager = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
+        if (manager == null || manager.getAdapter() == null) return Collections.emptyList();
+        List<BluetoothDevice> rings = new ArrayList<>();
+        for (BluetoothDevice device : manager.getAdapter().getBondedDevices()) {
+            String name = device.getName() == null ? "" : device.getName();
+            String upper = name.toUpperCase(java.util.Locale.ROOT);
+            boolean matchingService = false;
+            android.os.ParcelUuid[] uuids = device.getUuids();
+            if (uuids != null) for (android.os.ParcelUuid uuid : uuids) {
+                if (SERVICE_UUID.equals(uuid.getUuid())) { matchingService = true; break; }
+            }
+            if (matchingService || upper.contains("R08") || upper.contains("COLMI")) rings.add(device);
+        }
+        rings.sort((a, b) -> {
+            String an = a.getName() == null ? "" : a.getName();
+            String bn = b.getName() == null ? "" : b.getName();
+            return an.compareToIgnoreCase(bn);
+        });
+        return rings;
+    }
     public void connect(Context ctx, String mac) {
         close();
         context = ctx.getApplicationContext();
