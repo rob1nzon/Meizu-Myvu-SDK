@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import dev.myvu.sample.ai.LocalGigaSpeech;
+import dev.myvu.sample.ai.FailoverSpeechToText;
 import dev.myvu.sample.ai.OfflineCommands;
 import dev.myvu.sample.ai.OpenAiLanguageModel;
 import dev.myvu.sample.ai.OpenAiSpeechToText;
@@ -47,15 +48,21 @@ final class AssistantController {
             SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String auth = value(p, PREF_LLM_AUTH, "");
             LocalGigaSpeech local = new LocalGigaSpeech(context);
+            SpeechToText cloud = new OpenAiSpeechToText(
+                    value(p, PREF_STT_ENDPOINT, DEFAULT_STT_ENDPOINT),
+                    value(p, PREF_STT_MODEL, DEFAULT_STT_MODEL), auth);
             SpeechToText stt;
             String mode;
             if (local.isReady()) {
-                stt = local;
+                stt = new FailoverSpeechToText(local, cloud, () -> {
+                    synchronized (AssistantController.this) {
+                        status = "локальные команды + AI · облачное распознавание"
+                                + " (локальное отключено после ошибки)";
+                    }
+                });
                 mode = "локальные команды + AI · локальное распознавание";
             } else {
-                stt = new OpenAiSpeechToText(
-                        value(p, PREF_STT_ENDPOINT, DEFAULT_STT_ENDPOINT),
-                        value(p, PREF_STT_MODEL, DEFAULT_STT_MODEL), auth);
+                stt = cloud;
                 mode = "локальные команды + AI · облачное распознавание";
             }
             llm = new OpenAiLanguageModel(
