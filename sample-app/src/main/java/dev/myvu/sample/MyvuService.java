@@ -112,18 +112,20 @@ public class MyvuService extends Service {
             return START_NOT_STICKY;
         }
 
+        // Every action can cold-start this foreground service. Promote it before
+        // returning from lightweight actions such as AI_STOP or RING_STOP.
+        String notificationState = client == null ? "Starting..." : client.state().name();
+        startForeground(NOTIF_ID, buildNotification(notificationState));
+
         if (ACTION_WEATHER.equals(action)) {
-            startForeground(NOTIF_ID, buildNotification(client.state().name()));
             configureWeather();
             return START_STICKY;
         }
         if (ACTION_AI_REFRESH.equals(action)) {
-            startForeground(NOTIF_ID, buildNotification(client.state().name()));
             if (assistant != null) assistant.reload();
             return START_STICKY;
         }
         if (ACTION_AI_VOICE.equals(action)) {
-            startForeground(NOTIF_ID, buildNotification(client.state().name()));
             if (assistant != null) assistant.requestVoiceStart();
             return START_STICKY;
         }
@@ -136,7 +138,7 @@ public class MyvuService extends Service {
             return START_STICKY;
         }
         if (ACTION_RECONNECT.equals(action)) {
-            startForeground(NOTIF_ID, buildNotification("Reconnecting..."));
+            updateNotification("Reconnecting...");
             client.disconnect();
             new Handler(Looper.getMainLooper()).postDelayed(client::connectAutoSearch, 500);
             return START_STICKY;
@@ -149,7 +151,7 @@ public class MyvuService extends Service {
             return START_STICKY;
         }
         if (ACTION_RING.equals(action)) {
-            startForeground(NOTIF_ID, buildNotification("Ring remote"));
+            updateNotification("Ring remote");
             String mac = intent.getStringExtra(EXTRA_MAC);
             if (mac == null) mac = getSharedPreferences(RING_PREFS, MODE_PRIVATE)
                     .getString(PREF_RING_MAC, null);
@@ -170,7 +172,7 @@ public class MyvuService extends Service {
             }
             return START_STICKY;
         }
-        startForeground(NOTIF_ID, buildNotification("Connecting..."));
+        updateNotification("Connecting...");
         String mac = intent != null ? intent.getStringExtra(EXTRA_MAC) : null;
         if (client.state() == ConnectionState.IDLE || client.state() == ConnectionState.FAILED) {
             if (mac != null) client.connect(mac); else client.connectAutoSearch();
@@ -205,6 +207,12 @@ public class MyvuService extends Service {
             connectRingWhenGlassesReady();
             return;
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            dev.myvu.sdk.util.SdkLog.log("R08: waiting for Bluetooth permission");
+            return;
+        }
         java.util.List<android.bluetooth.BluetoothDevice> paired = RingRemote.bondedRings(this);
         if (paired.size() != 1) {
             dev.myvu.sdk.util.SdkLog.log("R08: paired candidates=" + paired.size()
@@ -212,8 +220,14 @@ public class MyvuService extends Service {
             return;
         }
         android.bluetooth.BluetoothDevice device = paired.get(0);
-        mac = device.getAddress();
-        name = device.getName() == null ? "R08" : device.getName();
+        try {
+            mac = device.getAddress();
+            String deviceName = device.getName();
+            name = deviceName == null ? "R08" : deviceName;
+        } catch (SecurityException e) {
+            dev.myvu.sdk.util.SdkLog.warn("R08: Bluetooth permission was revoked");
+            return;
+        }
         prefs.edit().putString(PREF_RING_MAC, mac).putString(PREF_RING_NAME, name)
                 .putBoolean(PREF_RING_ENABLED, true).apply();
         dev.myvu.sdk.util.SdkLog.log("R08: using already-paired " + name + " · " + mac);

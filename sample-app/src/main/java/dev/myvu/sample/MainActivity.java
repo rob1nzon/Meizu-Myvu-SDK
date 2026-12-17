@@ -3,6 +3,7 @@ package dev.myvu.sample;
 import android.Manifest;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -52,12 +53,14 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
 
     private TextView statusView;
     private TextView assistantView;
+    private TextView ringStatusView;
+    private Button ringButton;
     private TextView logView;
     private ScrollView logScroll;
     private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable statusRefresh = new Runnable() {
         @Override public void run() {
-            if (assistantView != null) assistantView.setText("AI · " + MyvuService.assistantStatus());
+            refreshDashboard();
             uiHandler.postDelayed(this, 1000);
         }
     };
@@ -65,13 +68,15 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
     private final MyvuClient.Listener stateListener = new MyvuClient.Listener() {
         @Override
         public void onConnectionStateChanged(ConnectionState state) {
-            runOnUiThread(() -> statusView.setText("ОЧКИ · " + state));
+            runOnUiThread(() -> updateConnectionState(state));
         }
     };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(0xff080d18);
+        getWindow().setNavigationBarColor(0xff080d18);
         setContentView(buildUi());
         requestPermissions();
     }
@@ -80,12 +85,16 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
     protected void onStart() {
         super.onStart();
         LOG.addListener(this);
+        logView.setText("");
         for (String line : LOG.history()) appendLine(line);
         MyvuClient client = MyvuService.client();
         if (client != null) {
             client.addListener(stateListener);
-            statusView.setText("ОЧКИ · " + client.state());
+            updateConnectionState(client.state());
+        } else {
+            updateConnectionState(ConnectionState.IDLE);
         }
+        refreshDashboard();
         uiHandler.post(statusRefresh);
     }
 
@@ -102,44 +111,51 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
 
     private View buildUi() {
         ScrollView page = new ScrollView(this);
-        page.setBackgroundColor(0xff0c1220);
+        page.setFillViewport(true);
+        page.setClipToPadding(false);
+        page.setBackgroundColor(0xff080d18);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(32), dp(20), dp(24));
+        root.setPadding(dp(20), dp(28), dp(20), dp(36));
         page.addView(root);
-        heading(root, "MYVU CONNECT", 28);
-        heading(root, "Подключил — и забыл.", 14);
-        statusView = heading(root, "ОЧКИ · запускаются", 18);
-        assistantView = heading(root, "AI · запускается", 14);
+        TextView brand = heading(root, "MYVU CONNECT", 13);
+        brand.setTextColor(0xff63e6cb);
+        brand.setLetterSpacing(0.18f);
+        TextView title = heading(root, "Очки, которые просто работают", 29);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        TextView subtitle = heading(root, "Навигация, уведомления, голос и кольцо — в одном месте.", 14);
+        subtitle.setTextColor(0xff91a4bf);
+        subtitle.setPadding(0, 0, 0, dp(18));
 
-        section(root, "ОСНОВНОЕ");
-        root.addView(button("Говорить сейчас", v -> serviceAction(MyvuService.ACTION_AI_VOICE)));
+        LinearLayout statusCard = card(root);
+        statusView = label(statusCard, "Подключение запускается", 20, 0xfff4f7fb);
+        statusView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        assistantView = label(statusCard, "AI · запускается", 13, 0xffaebcd0);
+        ringStatusView = label(statusCard, "Кольцо · не выбрано", 13, 0xffaebcd0);
+
+        section(root, "БЫСТРОЕ ДЕЙСТВИЕ");
+        root.addView(primaryButton("Говорить сейчас", v -> serviceAction(MyvuService.ACTION_AI_VOICE)));
         root.addView(button("Переподключить очки", v -> serviceAction(MyvuService.ACTION_RECONNECT)));
 
         section(root, "НА ОЧКАХ");
-        android.widget.Switch mirror = new android.widget.Switch(this);
-        mirror.setText("Уведомления");
-        mirror.setTextColor(0xffe6edf7);
-        mirror.setPadding(dp(8), dp(12), dp(8), dp(12));
+        LinearLayout features = card(root);
+        com.google.android.material.materialswitch.MaterialSwitch mirror = switchRow(
+                "Уведомления", "Показывать выбранные приложения");
         mirror.setChecked(getSharedPreferences("push", MODE_PRIVATE).getBoolean("enabled", false));
         mirror.setOnCheckedChangeListener((view, checked) -> getSharedPreferences("push", MODE_PRIVATE)
                 .edit().putBoolean("enabled", checked).apply());
-        root.addView(mirror);
-        android.widget.Switch navigation = new android.widget.Switch(this);
-        navigation.setText("Навигация · Яндекс / Google / 2ГИС");
-        navigation.setTextColor(0xffe6edf7);
-        navigation.setPadding(dp(8), dp(12), dp(8), dp(12));
+        features.addView(mirror);
+        divider(features);
+        com.google.android.material.materialswitch.MaterialSwitch navigation = switchRow(
+                "Навигация", "Яндекс, Google и 2ГИС");
         navigation.setChecked(getSharedPreferences("push", MODE_PRIVATE).getBoolean("navigation", false));
         navigation.setOnCheckedChangeListener((view, enabled) -> getSharedPreferences("push", MODE_PRIVATE)
                 .edit().putBoolean("navigation", enabled).apply());
-        root.addView(navigation);
+        features.addView(navigation);
 
         section(root, "КОЛЬЦО");
-        android.content.SharedPreferences ringPrefs = getSharedPreferences(MyvuService.RING_PREFS, MODE_PRIVATE);
-        String savedRingMac = ringPrefs.getString(MyvuService.PREF_RING_MAC, null);
-        String savedRingName = ringPrefs.getString(MyvuService.PREF_RING_NAME, "R08");
-        String ringLabel = savedRingMac == null ? "Подключить кольцо" : savedRingName + " · настроить";
-        root.addView(button(ringLabel, v -> showRingMenu(savedRingMac, savedRingName)));
+        ringButton = button("Подключить кольцо", v -> showRingMenu());
+        root.addView(ringButton);
 
         section(root, "НАСТРОЙКИ");
         root.addView(button("AI и распознавание", v -> showAiKeyDialog()));
@@ -154,7 +170,9 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         logView.setTextColor(0xff91a4bf);
         logView.setTextSize(11);
         logView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        logView.setPadding(dp(12), dp(10), dp(12), dp(10));
         logScroll = new ScrollView(this);
+        logScroll.setBackground(rounded(0xff101a2b, 14));
         logScroll.addView(logView);
         logScroll.setVisibility(View.GONE);
         root.addView(logScroll, new LinearLayout.LayoutParams(-1, dp(160)));
@@ -164,6 +182,36 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
             ((Button) v).setText(show ? "Скрыть технический лог" : "Показать технический лог");
         }));
         return page;
+    }
+
+    private void refreshDashboard() {
+        if (assistantView != null) assistantView.setText("AI · " + MyvuService.assistantStatus());
+        SharedPreferences prefs = getSharedPreferences(MyvuService.RING_PREFS, MODE_PRIVATE);
+        String mac = prefs.getString(MyvuService.PREF_RING_MAC, null);
+        String name = prefs.getString(MyvuService.PREF_RING_NAME, "R08");
+        boolean enabled = !prefs.contains(MyvuService.PREF_RING_ENABLED)
+                || prefs.getBoolean(MyvuService.PREF_RING_ENABLED, true);
+        if (ringStatusView != null) {
+            ringStatusView.setText(mac == null ? "Кольцо · не выбрано"
+                    : "Кольцо · " + name + (enabled ? " · автоматически" : " · выключено"));
+        }
+        if (ringButton != null) ringButton.setText(mac == null ? "Подключить кольцо" : name + " · настроить");
+    }
+
+    private void updateConnectionState(ConnectionState state) {
+        if (statusView == null) return;
+        String text;
+        int color;
+        switch (state) {
+            case READY: text = "●  Очки подключены"; color = 0xff63e6cb; break;
+            case FAILED: text = "●  Не удалось подключиться"; color = 0xffff7b86; break;
+            case BONDING: text = "●  Сопряжение с очками"; color = 0xffffc857; break;
+            case CONNECTING: case PAIRING: case SESSION:
+                text = "●  Подключаем очки…"; color = 0xffffc857; break;
+            default: text = "●  Очки не подключены"; color = 0xff91a4bf;
+        }
+        statusView.setText(text);
+        statusView.setTextColor(color);
     }
 
     private TextView heading(LinearLayout root, String text, int size) {
@@ -183,22 +231,78 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         view.setLetterSpacing(0.12f);
     }
 
+    private LinearLayout card(LinearLayout root) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        card.setBackground(rounded(0xff121d2f, 20));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(4);
+        root.addView(card, lp);
+        return card;
+    }
+
+    private TextView label(LinearLayout root, String text, int size, int color) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        view.setPadding(0, dp(3), 0, dp(3));
+        root.addView(view);
+        return view;
+    }
+
+    private com.google.android.material.materialswitch.MaterialSwitch switchRow(String title, String subtitle) {
+        com.google.android.material.materialswitch.MaterialSwitch view =
+                new com.google.android.material.materialswitch.MaterialSwitch(this);
+        view.setText(title + "\n" + subtitle);
+        view.setTextColor(0xffeaf0f8);
+        view.setTextSize(15);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        view.setPadding(0, dp(7), 0, dp(7));
+        view.setMinHeight(dp(58));
+        view.setSwitchPadding(dp(16));
+        return view;
+    }
+
+    private void divider(LinearLayout root) {
+        View line = new View(this);
+        line.setBackgroundColor(0xff26344a);
+        root.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
+    }
+
+    private android.graphics.drawable.GradientDrawable rounded(int color, int radius) {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(radius));
+        return bg;
+    }
+
     private Button button(String text, View.OnClickListener onClick) {
-        Button b = new Button(this);
+        com.google.android.material.button.MaterialButton b =
+                new com.google.android.material.button.MaterialButton(this);
         b.setText(text);
         b.setTextColor(0xffe6edf7);
         b.setTextSize(15);
         b.setAllCaps(false);
-        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         b.setPadding(dp(18), dp(10), dp(18), dp(10));
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xff19253a);
-        bg.setCornerRadius(dp(16));
-        b.setBackground(bg);
+        b.setCornerRadius(dp(16));
+        b.setBackgroundTintList(ColorStateList.valueOf(0xff17243a));
+        b.setRippleColor(ColorStateList.valueOf(0xff31536a));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(54));
         lp.bottomMargin = dp(8);
         b.setLayoutParams(lp);
         b.setOnClickListener(onClick);
+        return b;
+    }
+
+    private Button primaryButton(String text, View.OnClickListener onClick) {
+        com.google.android.material.button.MaterialButton b =
+                (com.google.android.material.button.MaterialButton) button(text, onClick);
+        b.setTextColor(0xff06130f);
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        b.setBackgroundTintList(ColorStateList.valueOf(0xff63e6cb));
         return b;
     }
 
@@ -292,10 +396,13 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         }
         android.bluetooth.BluetoothManager manager = (android.bluetooth.BluetoothManager)
                 getSystemService(BLUETOOTH_SERVICE);
-        if (manager.getAdapter() == null || !manager.getAdapter().isEnabled()) {
+        if (manager == null || manager.getAdapter() == null || !manager.getAdapter().isEnabled()) {
             Toast.makeText(this, "Включи Bluetooth", Toast.LENGTH_SHORT).show(); return;
         }
         ringScanner = manager.getAdapter().getBluetoothLeScanner();
+        if (ringScanner == null) {
+            Toast.makeText(this, "BLE-поиск сейчас недоступен", Toast.LENGTH_SHORT).show(); return;
+        }
         java.util.List<String> addresses = new java.util.ArrayList<>();
         java.util.List<String> names = new java.util.ArrayList<>();
         android.widget.ArrayAdapter<String> rows = new android.widget.ArrayAdapter<>(this,
@@ -388,7 +495,10 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
                 new Intent(this, MyvuService.class).setAction(action));
     }
 
-    private void showRingMenu(String savedMac, String savedName) {
+    private void showRingMenu() {
+        SharedPreferences prefs = getSharedPreferences(MyvuService.RING_PREFS, MODE_PRIVATE);
+        String savedMac = prefs.getString(MyvuService.PREF_RING_MAC, null);
+        String savedName = prefs.getString(MyvuService.PREF_RING_NAME, "R08");
         java.util.ArrayList<String> actions = new java.util.ArrayList<>();
         if (savedMac != null) actions.add("Переподключить " + savedName);
         actions.add("Выбрать сопряжённое R08");
@@ -406,6 +516,7 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
                     } else {
                         serviceAction(MyvuService.ACTION_RING_STOP);
                         Toast.makeText(this, "Автоподключение кольца выключено", Toast.LENGTH_SHORT).show();
+                        refreshDashboard();
                     }
                 }).setNegativeButton("Закрыть", null).show();
     }
@@ -598,13 +709,21 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions,
                                            @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        for (int r : grantResults) {
-            if (r != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(this, "Bluetooth permissions are required",
-                        Toast.LENGTH_LONG).show();
-                return;
-            }
+        if (requestCode == 2) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) scanRing();
+            else Toast.makeText(this, "Для BLE-поиска нужен доступ к местоположению",
+                    Toast.LENGTH_LONG).show();
+            return;
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED)) {
+            Toast.makeText(this, "Без разрешения Bluetooth очки не подключить",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        // Notification permission is optional. A denial must not prevent the
+        // glasses connection and used to leave the whole app inert on Android 13+.
         MyvuService.start(this, null);
     }
 

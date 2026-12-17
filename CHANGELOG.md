@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.14] — 2026-12-17
+
+### Changed
+- Redesigned MYVU Connect around a compact live-status card, clearer feature
+  switches, a prominent voice action and consistent Material controls.
+- Connection states are now human-readable; ring selection and auto-connect
+  state update live without reopening the app.
+
+### Fixed
+- Denying the optional notification permission no longer prevents the glasses
+  service from starting on Android 13 and newer.
+- Lightweight service actions can safely cold-start the foreground service.
+- Reopening the activity no longer duplicates the entire diagnostics history.
+- Ring discovery handles unavailable BLE scanners and revoked Bluetooth access
+  without crashing.
+
 ## [0.3.0] — 2026-07-22
 
 ### Changed
