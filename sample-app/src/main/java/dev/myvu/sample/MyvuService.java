@@ -146,7 +146,11 @@ public class MyvuService extends Service {
         if (ACTION_RING_STOP.equals(action)) {
             getSharedPreferences(RING_PREFS, MODE_PRIVATE).edit().putBoolean(PREF_RING_ENABLED, false).apply();
             ringHandler.removeCallbacksAndMessages(null);
-            if (ring != null) { ring.close(); ring = null; }
+            if (ring != null) {
+                RingRemote current = ring;
+                ring = null;
+                current.disableGesturesAndClose();
+            }
             dev.myvu.sdk.util.SdkLog.log("R08: auto-connect disabled");
             return START_STICKY;
         }
@@ -185,7 +189,11 @@ public class MyvuService extends Service {
     @Override
     public void onDestroy() {
         ringHandler.removeCallbacksAndMessages(null);
-        if (ring != null) ring.close();
+        if (ring != null) {
+            RingRemote current = ring;
+            ring = null;
+            current.disableGesturesAndClose();
+        }
         if (weather != null) { weather.detach(); weather.shutdown(); weather = null; }
         if (assistant != null) { assistant.shutdown(); assistant = null; }
         ringAiTrigger = null;
@@ -308,9 +316,10 @@ public class MyvuService extends Service {
         ringHandler.removeCallbacksAndMessages(null);
         ringReconnectAttempt = 0;
         if (ring == null) return;
-        ring.close();
+        RingRemote current = ring;
         ring = null;
-        dev.myvu.sdk.util.SdkLog.log("R08: gestures disabled until glasses reconnect");
+        current.disableGesturesAndClose();
+        dev.myvu.sdk.util.SdkLog.log("R08: gestures and touch sensor disabled until glasses reconnect");
     }
 
     private void handleRingGesture(int gesture) {

@@ -35,6 +35,8 @@ public final class RingRemote {
     private BluetoothGattCharacteristic write;
     private long lastGesture;
     private int initStep;
+    private boolean disablingGestures;
+    private boolean disableWriteIssued;
     public RingRemote(Listener listener) { this.listener = listener; }
 
     /** Returns only already-paired R08/COLMI devices; no BLE scan is started. */
@@ -75,15 +77,52 @@ public final class RingRemote {
         if (gatt != null) { try { gatt.disconnect(); gatt.close(); } catch (SecurityException ignored) {} gatt = null; }
         write = null;
         initStep = 0;
+        disablingGestures = false;
+        disableWriteIssued = false;
     }
-    private void command(BluetoothGatt source, int... values) {
-        if (!permitted() || source != gatt || write == null) return;
+
+    /** Disables the power-hungry touch IC, then closes GATT after the write or a safety timeout. */
+    public void disableGesturesAndClose() {
+        main.removeCallbacksAndMessages(null);
+        BluetoothGatt source = gatt;
+        if (!permitted() || source == null || write == null) {
+            close();
+            return;
+        }
+        disablingGestures = true;
+        disableWriteIssued = false;
+        initStep = 0;
+        SdkLog.log("R08: disabling touch sensor before disconnect");
+        // Normally there is no write in flight. If there is, its callback sends
+        // TOUCH_DISABLE immediately; this fallback covers an idle GATT queue.
+        main.postDelayed(() -> sendTouchDisable(source), 400);
+        main.postDelayed(() -> {
+            if (source == gatt) {
+                SdkLog.warn("R08: touch-disable timeout; closing GATT");
+                close();
+            }
+        }, 1200);
+    }
+
+    static byte[] frame(int... values) {
+        if (values.length > 15) throw new IllegalArgumentException("R08 command is limited to 15 bytes");
         byte[] frame = new byte[16];
         for (int i = 0; i < values.length; i++) frame[i] = (byte) values[i];
         for (int i = 0; i < 15; i++) frame[15] += frame[i];
+        return frame;
+    }
+
+    private void command(BluetoothGatt source, int... values) {
+        if (!permitted() || source != gatt || write == null) return;
         write.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
-        write.setValue(frame);
+        write.setValue(frame(values));
         if (!source.writeCharacteristic(write)) fail(source, "write rejected");
+    }
+
+    private void sendTouchDisable(BluetoothGatt source) {
+        if (!disablingGestures || disableWriteIssued || source != gatt) return;
+        disableWriteIssued = true;
+        command(source, 0x3b, 1, 0, 1, 0);
     }
     private void fail(BluetoothGatt source, String reason) {
         SdkLog.warn("R08: " + reason);
@@ -121,12 +160,25 @@ public final class RingRemote {
         @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
             if (!permitted() || g != gatt || !CCCD.equals(d.getUuid())) return;
             if (status != 0) { fail(g, "subscribe failed " + status); return; }
+            if (disablingGestures) {
+                main.post(() -> sendTouchDisable(g));
+                return;
+            }
             initStep = 1;
             main.postDelayed(() -> command(g, 0x3b, 1, 0, 1, 1), 500);
         }
         @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
             if (!permitted() || g != gatt) return;
             if (status != 0) { fail(g, "command failed " + status); return; }
+            if (disablingGestures) {
+                if (!disableWriteIssued) {
+                    main.post(() -> sendTouchDisable(g));
+                } else {
+                    SdkLog.log("R08: touch sensor disabled");
+                    close();
+                }
+                return;
+            }
             if (initStep == 1) {
                 initStep = 2;
                 main.postDelayed(() -> command(g, 0x3b, 2, 0, 9, 1), 500);

@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.15] — 2026-12-18
+
+### Fixed
+- When the glasses leave the ready state, MYVU Connect now sends the R08
+  `TOUCH_DISABLE` command before closing GATT. This powers down the capacitive
+  gesture sensor instead of merely ignoring its events, reducing idle drain.
+- Manual ring disable and service shutdown use the same graceful power-down,
+  with a bounded fallback timeout when the BLE link is already unhealthy.
+
 ## [0.4.14] — 2026-12-17
 
 ### Changed
