@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.16] — 2026-12-21
+
+### Added
+- Added a persistent shopping-list mode backed by the glasses' teleprompter.
+  Paste one item per line; common bullets, numbers and checkbox markers are
+  normalized automatically.
+- While the list is active, R08 swipes select the previous/next item and a tap
+  marks it bought. The updated checklist is sent without relaunching the
+  teleprompter; long press remains assigned to voice AI.
+- Completed state survives app/service restarts, and an active list reopens
+  after the glasses reconnect at the first unfinished item.
+
 ## [0.4.15] — 2026-12-18
 
 ### Fixed

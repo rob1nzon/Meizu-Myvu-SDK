@@ -1191,6 +1191,21 @@ public class MyvuClient implements BleTransport.Listener, RelaySupervisor.Delega
         }
     }
 
+    /** Replaces text in an already-open teleprompter without relaunching its scene. */
+    public void updateTeleprompter(final String text, final String title) {
+        conn.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    sendActionNow(Teleprompter.buildContent(text, title),
+                            AppLayer.PKG_LAUNCHER, AppLayer.PKG_TICI);
+                } catch (Exception e) {
+                    SdkLog.error("teleprompter update failed", e);
+                }
+            }
+        });
+    }
+
     // ----------------------------------------------------------- trackpad
     // The phone as a remote touchpad for the glasses' launcher. Each event is a
     // "phonepad" action to the launcher; sendAction already routes there.

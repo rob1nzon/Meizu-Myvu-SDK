@@ -55,6 +55,7 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
     private TextView assistantView;
     private TextView ringStatusView;
     private Button ringButton;
+    private Button shoppingButton;
     private TextView logView;
     private ScrollView logScroll;
     private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -153,6 +154,9 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
                 .edit().putBoolean("navigation", enabled).apply());
         features.addView(navigation);
 
+        shoppingButton = button("Список покупок", v -> showShoppingListDialog());
+        root.addView(shoppingButton);
+
         section(root, "КОЛЬЦО");
         ringButton = button("Подключить кольцо", v -> showRingMenu());
         root.addView(ringButton);
@@ -196,6 +200,13 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
                     : "Кольцо · " + name + (enabled ? " · автоматически" : " · выключено"));
         }
         if (ringButton != null) ringButton.setText(mac == null ? "Подключить кольцо" : name + " · настроить");
+        if (shoppingButton != null) {
+            SharedPreferences shopping = getSharedPreferences(MyvuService.SHOPPING_PREFS, MODE_PRIVATE);
+            ShoppingList list = ShoppingList.parse(shopping.getString(MyvuService.PREF_SHOPPING_TEXT, ""));
+            boolean active = shopping.getBoolean(MyvuService.PREF_SHOPPING_ACTIVE, false) && !list.isEmpty();
+            shoppingButton.setText(list.isEmpty() ? "Список покупок"
+                    : "Список покупок · " + list.remaining() + " осталось" + (active ? " · на очках" : ""));
+        }
     }
 
     private void updateConnectionState(ConnectionState state) {
@@ -493,6 +504,59 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
     private void serviceAction(String action) {
         androidx.core.content.ContextCompat.startForegroundService(this,
                 new Intent(this, MyvuService.class).setAction(action));
+    }
+
+    private void showShoppingListDialog() {
+        SharedPreferences prefs = getSharedPreferences(MyvuService.SHOPPING_PREFS, MODE_PRIVATE);
+        ShoppingList saved = ShoppingList.parse(prefs.getString(MyvuService.PREF_SHOPPING_TEXT, ""));
+        boolean active = prefs.getBoolean(MyvuService.PREF_SHOPPING_ACTIVE, false) && !saved.isEmpty();
+
+        EditText input = new EditText(this);
+        input.setHint("Молоко\nХлеб\nЯблоки");
+        input.setText(saved.editorText());
+        input.setTextColor(0xffe6edf7);
+        input.setHintTextColor(0xff71839d);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setMinLines(7);
+        input.setMaxLines(14);
+        input.setPadding(dp(18), dp(14), dp(18), dp(14));
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("Список покупок")
+                .setMessage("Каждая строка — товар. Свайп кольцом выбирает, тап отмечает, удержание запускает AI.")
+                .setView(input)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Показать на очках", null);
+        if (active) builder.setNeutralButton("Закрыть на очках", null);
+        AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(ignored -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                ShoppingList list = ShoppingList.parse(input.getText().toString());
+                if (list.isEmpty()) {
+                    input.setError("Добавь хотя бы один товар");
+                    return;
+                }
+                Intent intent = new Intent(this, MyvuService.class)
+                        .setAction(MyvuService.ACTION_SHOPPING_OPEN)
+                        .putExtra(MyvuService.EXTRA_SHOPPING_TEXT, list.editorText());
+                androidx.core.content.ContextCompat.startForegroundService(this, intent);
+                MyvuClient client = MyvuService.client();
+                Toast.makeText(this, client != null && client.state() == ConnectionState.READY
+                        ? "Список открыт на очках"
+                        : "Список сохранён; откроется после подключения", Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+                refreshDashboard();
+            });
+            if (active) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                serviceAction(MyvuService.ACTION_SHOPPING_CLOSE);
+                Toast.makeText(this, "Режим покупок закрыт", Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+                refreshDashboard();
+            });
+        });
+        dialog.show();
     }
 
     private void showRingMenu() {

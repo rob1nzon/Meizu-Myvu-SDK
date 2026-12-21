@@ -123,6 +123,7 @@ client.setBrightness(8);
 All available on both `MyvuClient` (Java) and `MyvuGlasses` (Kotlin):
 
 - **Teleprompter** — `openTeleprompter(text, title)`, `teleprompterHighlight(index, title)`
+- **Live teleprompter updates** — `updateTeleprompter(text, title)` replaces an open document without relaunching its scene
 - **Notifications** — `showNotification(title, body)`
 - **Weather** — `sendWeather(Weather.Reading)`; the glasses' `syncWeather` requests
   arrive as `GlassesEvent.WeatherRequested`

@@ -34,12 +34,19 @@ public class MyvuService extends Service {
     public static final String ACTION_AI_VOICE = "dev.myvu.sample.AI_VOICE";
     public static final String ACTION_AI_STOP = "dev.myvu.sample.AI_STOP";
     public static final String ACTION_AI_CLEAR = "dev.myvu.sample.AI_CLEAR";
+    public static final String ACTION_SHOPPING_OPEN = "dev.myvu.sample.SHOPPING_OPEN";
+    public static final String ACTION_SHOPPING_CLOSE = "dev.myvu.sample.SHOPPING_CLOSE";
+    public static final String EXTRA_SHOPPING_TEXT = "shopping_text";
     public static final String EXTRA_MAC = "mac";
     public static final String EXTRA_RING_NAME = "ring_name";
     public static final String RING_PREFS = "ring_remote";
     public static final String PREF_RING_MAC = "mac";
     public static final String PREF_RING_NAME = "name";
     public static final String PREF_RING_ENABLED = "enabled";
+    public static final String SHOPPING_PREFS = "shopping_list";
+    public static final String PREF_SHOPPING_TEXT = "text";
+    public static final String PREF_SHOPPING_ACTIVE = "active";
+    private static final String SHOPPING_TITLE = "Покупки";
 
     private static final String CHANNEL_ID = "myvu-connection";
     private static final int NOTIF_ID = 1;
@@ -48,9 +55,12 @@ public class MyvuService extends Service {
     private static volatile AssistantController assistant;
     private RingRemote ring;
     private final Handler ringHandler = new Handler(Looper.getMainLooper());
+    private final Handler shoppingHandler = new Handler(Looper.getMainLooper());
     private String ringMac;
     private String ringName;
     private int ringReconnectAttempt;
+    private ShoppingList shoppingList = ShoppingList.parse("");
+    private boolean shoppingActive;
     private dev.myvu.sdk.weather.WeatherSync weather;
     public static final String ACTION_WEATHER = "dev.myvu.sample.WEATHER";
 
@@ -80,6 +90,7 @@ public class MyvuService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        restoreShoppingList();
         if (client == null) {
             client = new MyvuClient(this, MyvuConfig.builder().build());
             assistant = new AssistantController(this, client);
@@ -94,6 +105,9 @@ public class MyvuService extends Service {
                     updateNotification(state.name());
                     if (state == ConnectionState.READY && assistant != null) {
                         assistant.attachWhenReady();
+                    }
+                    if (state == ConnectionState.READY && shoppingActive) {
+                        openShoppingListOnGlasses();
                     }
                     syncRingWithGlasses(state);
                 }
@@ -135,6 +149,33 @@ public class MyvuService extends Service {
         }
         if (ACTION_AI_CLEAR.equals(action)) {
             if (assistant != null) assistant.clearHistory();
+            return START_STICKY;
+        }
+        if (ACTION_SHOPPING_OPEN.equals(action)) {
+            String text = intent == null ? null : intent.getStringExtra(EXTRA_SHOPPING_TEXT);
+            if (text != null) shoppingList = ShoppingList.parse(text);
+            if (shoppingList.isEmpty()) {
+                dev.myvu.sdk.util.SdkLog.warn("shopping: empty list ignored");
+                return START_STICKY;
+            }
+            shoppingActive = true;
+            saveShoppingList();
+            if (client != null && client.state() == ConnectionState.READY) {
+                openShoppingListOnGlasses();
+            } else {
+                dev.myvu.sdk.util.SdkLog.log("shopping: saved; waiting for glasses");
+            }
+            return START_STICKY;
+        }
+        if (ACTION_SHOPPING_CLOSE.equals(action)) {
+            shoppingActive = false;
+            saveShoppingList();
+            if (client != null && client.state() == ConnectionState.READY) {
+                client.trackpadStart();
+                client.trackpadDoubleClick();
+                client.trackpadStop();
+            }
+            dev.myvu.sdk.util.SdkLog.log("shopping: ring control disabled");
             return START_STICKY;
         }
         if (ACTION_RECONNECT.equals(action)) {
@@ -189,6 +230,7 @@ public class MyvuService extends Service {
     @Override
     public void onDestroy() {
         ringHandler.removeCallbacksAndMessages(null);
+        shoppingHandler.removeCallbacksAndMessages(null);
         if (ring != null) {
             RingRemote current = ring;
             ring = null;
@@ -322,12 +364,61 @@ public class MyvuService extends Service {
         dev.myvu.sdk.util.SdkLog.log("R08: gestures and touch sensor disabled until glasses reconnect");
     }
 
+    private void restoreShoppingList() {
+        android.content.SharedPreferences prefs = getSharedPreferences(SHOPPING_PREFS, MODE_PRIVATE);
+        shoppingList = ShoppingList.parse(prefs.getString(PREF_SHOPPING_TEXT, ""));
+        shoppingActive = prefs.getBoolean(PREF_SHOPPING_ACTIVE, false) && !shoppingList.isEmpty();
+    }
+
+    private void saveShoppingList() {
+        getSharedPreferences(SHOPPING_PREFS, MODE_PRIVATE).edit()
+                .putString(PREF_SHOPPING_TEXT, shoppingList.editorText())
+                .putBoolean(PREF_SHOPPING_ACTIVE, shoppingActive)
+                .apply();
+    }
+
+    private void openShoppingListOnGlasses() {
+        if (!shoppingActive || shoppingList.isEmpty() || client == null
+                || client.state() != ConnectionState.READY) return;
+        client.openTeleprompter(shoppingList.glassesText(), SHOPPING_TITLE);
+        shoppingHandler.removeCallbacksAndMessages(null);
+        shoppingHandler.postDelayed(() -> {
+            if (shoppingActive && client != null && client.state() == ConnectionState.READY) {
+                client.teleprompterHighlight(shoppingList.selected(), SHOPPING_TITLE);
+            }
+        }, 850);
+        dev.myvu.sdk.util.SdkLog.log("shopping: opened; " + shoppingList.status());
+    }
+
+    private void updateShoppingListOnGlasses() {
+        saveShoppingList();
+        if (client == null || client.state() != ConnectionState.READY) return;
+        client.updateTeleprompter(shoppingList.glassesText(), SHOPPING_TITLE);
+        shoppingHandler.removeCallbacksAndMessages(null);
+        shoppingHandler.postDelayed(() -> {
+            if (shoppingActive && client != null && client.state() == ConnectionState.READY) {
+                client.teleprompterHighlight(shoppingList.selected(), SHOPPING_TITLE);
+            }
+        }, 250);
+    }
+
     private void handleRingGesture(int gesture) {
         if (client == null || client.state() != ConnectionState.READY) return;
         if (gesture == 4) {
             Runnable trigger = ringAiTrigger;
             if (trigger != null) trigger.run();
             else dev.myvu.sdk.util.SdkLog.warn("R08: enable AI in the app first");
+            return;
+        }
+        if (shoppingActive && !shoppingList.isEmpty()) {
+            if (gesture == 1 || gesture == 2) {
+                shoppingList.move(gesture == 1 ? -1 : 1);
+                client.teleprompterHighlight(shoppingList.selected(), SHOPPING_TITLE);
+            } else if (gesture == 3) {
+                shoppingList.toggleSelected();
+                updateShoppingListOnGlasses();
+                dev.myvu.sdk.util.SdkLog.log("shopping: " + shoppingList.status());
+            }
             return;
         }
         client.trackpadStart();

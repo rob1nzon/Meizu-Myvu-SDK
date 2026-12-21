@@ -128,6 +128,10 @@ class MyvuGlasses @JvmOverloads constructor(
     fun teleprompterHighlight(index: Int, title: String = "") =
         java.teleprompterHighlight(index, title)
 
+    @JvmOverloads
+    fun updateTeleprompter(text: String, title: String = "") =
+        java.updateTeleprompter(text, title)
+
     fun showNotification(title: String, body: String) = java.showNotification(title, body)
 
     // --------------------------------------------------------------- settings
