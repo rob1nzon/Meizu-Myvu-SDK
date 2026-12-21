@@ -205,7 +205,7 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
             ShoppingList list = ShoppingList.parse(shopping.getString(MyvuService.PREF_SHOPPING_TEXT, ""));
             boolean active = shopping.getBoolean(MyvuService.PREF_SHOPPING_ACTIVE, false) && !list.isEmpty();
             shoppingButton.setText(list.isEmpty() ? "Список покупок"
-                    : "Список покупок · " + list.remaining() + " осталось" + (active ? " · на очках" : ""));
+                    : "Список покупок" + (active ? " · на очках" : " · сохранён"));
         }
     }
 
@@ -525,7 +525,7 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
 
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle("Список покупок")
-                .setMessage("Каждая строка — товар. Свайп кольцом выбирает, тап отмечает, удержание запускает AI.")
+                .setMessage("Каждая строка — товар. Свайп кольцом выбирает, удержание запускает AI.")
                 .setView(input)
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Показать на очках", null);

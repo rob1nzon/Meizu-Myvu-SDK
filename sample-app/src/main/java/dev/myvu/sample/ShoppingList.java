@@ -3,7 +3,6 @@ package dev.myvu.sample;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -15,11 +14,9 @@ final class ShoppingList {
 
     static final class Item {
         final String text;
-        boolean checked;
 
-        Item(String text, boolean checked) {
+        Item(String text) {
             this.text = text;
-            this.checked = checked;
         }
     }
 
@@ -28,7 +25,7 @@ final class ShoppingList {
 
     private ShoppingList(List<Item> items) {
         this.items = items;
-        selected = firstPending(items);
+        selected = 0;
     }
 
     static ShoppingList parse(String source) {
@@ -37,20 +34,17 @@ final class ShoppingList {
             for (String line : source.split("\\r\\n|\\n|\\r")) {
                 String value = line.trim();
                 if (value.isEmpty()) continue;
-                boolean checked = false;
                 Matcher checkbox = CHECKBOX.matcher(value);
                 Matcher symbol = SYMBOL.matcher(value);
                 Matcher prefix = PREFIX.matcher(value);
                 if (checkbox.matches()) {
-                    checked = !checkbox.group(1).trim().isEmpty();
                     value = checkbox.group(2).trim();
                 } else if (symbol.matches()) {
-                    checked = !"\u2610".equals(symbol.group(1));
                     value = symbol.group(2).trim();
                 } else if (prefix.matches()) {
                     value = prefix.group(1).trim();
                 }
-                if (!value.isEmpty()) parsed.add(new Item(value, checked));
+                if (!value.isEmpty()) parsed.add(new Item(value));
             }
         }
         return new ShoppingList(parsed);
@@ -59,11 +53,6 @@ final class ShoppingList {
     boolean isEmpty() { return items.isEmpty(); }
     int size() { return items.size(); }
     int selected() { return selected; }
-    int remaining() {
-        int count = 0;
-        for (Item item : items) if (!item.checked) count++;
-        return count;
-    }
 
     List<Item> items() { return Collections.unmodifiableList(items); }
 
@@ -72,21 +61,11 @@ final class ShoppingList {
         selected = Math.max(0, Math.min(items.size() - 1, selected + delta));
     }
 
-    void toggleSelected() {
-        if (items.isEmpty()) return;
-        items.get(selected).checked = !items.get(selected).checked;
-        if (items.get(selected).checked) {
-            for (int i = selected + 1; i < items.size(); i++) {
-                if (!items.get(i).checked) { selected = i; return; }
-            }
-        }
-    }
-
     String editorText() {
         StringBuilder out = new StringBuilder();
         for (Item item : items) {
             if (out.length() > 0) out.append('\n');
-            out.append(item.checked ? "[x] " : "[ ] ").append(item.text);
+            out.append(item.text);
         }
         return out.toString();
     }
@@ -95,17 +74,10 @@ final class ShoppingList {
         StringBuilder out = new StringBuilder();
         for (Item item : items) {
             if (out.length() > 0) out.append("\n\n");
-            out.append(item.checked ? "\u2713 " : "\u2610 ").append(item.text);
+            out.append(item.text);
         }
         return out.toString();
     }
 
-    String status() {
-        return String.format(Locale.ROOT, "%d из %d осталось", remaining(), size());
-    }
-
-    private static int firstPending(List<Item> items) {
-        for (int i = 0; i < items.size(); i++) if (!items.get(i).checked) return i;
-        return 0;
-    }
+    String status() { return size() + " товаров"; }
 }

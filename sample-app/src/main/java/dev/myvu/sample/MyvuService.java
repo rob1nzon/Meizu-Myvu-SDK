@@ -390,18 +390,6 @@ public class MyvuService extends Service {
         dev.myvu.sdk.util.SdkLog.log("shopping: opened; " + shoppingList.status());
     }
 
-    private void updateShoppingListOnGlasses() {
-        saveShoppingList();
-        if (client == null || client.state() != ConnectionState.READY) return;
-        client.updateTeleprompter(shoppingList.glassesText(), SHOPPING_TITLE);
-        shoppingHandler.removeCallbacksAndMessages(null);
-        shoppingHandler.postDelayed(() -> {
-            if (shoppingActive && client != null && client.state() == ConnectionState.READY) {
-                client.teleprompterHighlight(shoppingList.selected(), SHOPPING_TITLE);
-            }
-        }, 250);
-    }
-
     private void handleRingGesture(int gesture) {
         if (client == null || client.state() != ConnectionState.READY) return;
         if (gesture == 4) {
@@ -414,10 +402,6 @@ public class MyvuService extends Service {
             if (gesture == 1 || gesture == 2) {
                 shoppingList.move(gesture == 1 ? -1 : 1);
                 client.teleprompterHighlight(shoppingList.selected(), SHOPPING_TITLE);
-            } else if (gesture == 3) {
-                shoppingList.toggleSelected();
-                updateShoppingListOnGlasses();
-                dev.myvu.sdk.util.SdkLog.log("shopping: " + shoppingList.status());
             }
             return;
         }
