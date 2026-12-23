@@ -56,6 +56,7 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
     private TextView ringStatusView;
     private Button ringButton;
     private Button shoppingButton;
+    private com.google.android.material.materialswitch.MaterialSwitch hermesSwitch;
     private TextView logView;
     private ScrollView logScroll;
     private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -153,6 +154,16 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         navigation.setOnCheckedChangeListener((view, enabled) -> getSharedPreferences("push", MODE_PRIVATE)
                 .edit().putBoolean("navigation", enabled).apply());
         features.addView(navigation);
+        divider(features);
+        hermesSwitch = switchRow("Hermes", "Долгое нажатие кольца — Hermes вместо обычного AI");
+        hermesSwitch.setChecked(getSharedPreferences(AssistantController.PREFS, MODE_PRIVATE)
+                .getBoolean(AssistantController.PREF_VOICE_HERMES, false));
+        hermesSwitch.setOnCheckedChangeListener((view, enabled) -> {
+            getSharedPreferences(AssistantController.PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(AssistantController.PREF_VOICE_HERMES, enabled).apply();
+            serviceAction(MyvuService.ACTION_AI_REFRESH);
+        });
+        features.addView(hermesSwitch);
 
         shoppingButton = button("Список покупок", v -> showShoppingListDialog());
         root.addView(shoppingButton);
@@ -636,6 +647,8 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
         fields.addView(endpoint);
         fields.addView(model);
         fields.addView(auth);
+        EditText hermesAuth = secretField("Hermes API key (separate from AI above)");
+        fields.addView(hermesAuth);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("AI API keys")
@@ -660,6 +673,10 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
                 if (!endpointValue.isEmpty()) edit.putString(AssistantController.PREF_LLM_ENDPOINT, endpointValue);
                 if (!modelValue.isEmpty()) edit.putString(AssistantController.PREF_LLM_MODEL, modelValue);
                 if (!authValue.isEmpty()) edit.putString(AssistantController.PREF_LLM_AUTH, authValue);
+                String hermesAuthValue = hermesAuth.getText().toString().trim();
+                if (!hermesAuthValue.isEmpty()) {
+                    edit.putString(AssistantController.PREF_HERMES_AUTH, hermesAuthValue);
+                }
                 edit.apply();
                 boolean ready = !preference(AssistantController.PREF_STT_ENDPOINT, AssistantController.DEFAULT_STT_ENDPOINT).isEmpty()
                         && !preference(AssistantController.PREF_STT_MODEL, AssistantController.DEFAULT_STT_MODEL).isEmpty()

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.18] — 2026-12-23
+
+### Added
+- Added a Hermes voice mode. When enabled in the app, a long ring press routes
+  voice input to `https://hermes.rob1nzon.ru/api/v1/chat/completions` with the
+  `hermes-agent` model instead of the regular AI endpoint. The Hermes API key
+  is stored separately.
+
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
