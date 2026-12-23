@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.19] — 2026-12-23
+
+### Changed
+- Hermes voice mode now sends the recognized request in the background and
+  shows the reply on the glasses teleprompter instead of waiting for it in the
+  AI voice session. The Hermes dialogue history is kept across requests.
+
 ## [0.4.18] — 2026-12-23
 
 ### Added

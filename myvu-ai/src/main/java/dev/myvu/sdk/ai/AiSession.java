@@ -130,6 +130,8 @@ public class AiSession {
     private long lastTriggerAt;
     /** True for a typed ask: no follow-up listening turn after the answer. */
     private boolean textMode;
+    private volatile java.util.function.Consumer<String> asyncTranscript;
+    private volatile boolean useAsyncTranscript;
 
     /**
      * Whether a spoken answer is followed by another listening turn.
@@ -259,6 +261,7 @@ public class AiSession {
     /** Requests the official remote launch; only a real device trigger starts listening. */
     private int remoteLaunchGeneration;
     private boolean remoteLaunchPending;
+    public void setAsyncTranscript(java.util.function.Consumer<String> consumer) { asyncTranscript = consumer; useAsyncTranscript = true; }
     public void requestVoiceStart() {
         main.post(() -> {
             if (client == null) { SdkLog.warn("AI remote start requires a bound client"); return; }
@@ -533,6 +536,15 @@ public class AiSession {
 
     private void onTranscript(String text) {
         if (!active) return;
+        if (useAsyncTranscript && asyncTranscript != null) {
+            useAsyncTranscript = false;
+            final java.util.function.Consumer<String> consumer = asyncTranscript;
+            asyncTranscript = null;
+            active = false;
+            send(AiProtocol.vrState(AiProtocol.VR_CLOSE));
+            consumer.accept(text);
+            return;
+        }
         if (text == null || text.trim().isEmpty()) {
             SdkLog.log("AI: nothing understood -- ending the conversation");
             finish();

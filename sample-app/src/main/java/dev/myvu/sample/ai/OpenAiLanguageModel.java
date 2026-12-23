@@ -28,6 +28,22 @@ public class OpenAiLanguageModel implements LanguageModel {
     private final String authorization;
     private final java.util.List<String[]> history = new java.util.ArrayList<>();
     public synchronized void clearHistory() { history.clear(); }
+    public synchronized java.util.List<String[]> snapshotHistory() {
+        java.util.List<String[]> copy = new java.util.ArrayList<>();
+        for (String[] turn : history) copy.add(new String[]{turn[0], turn[1]});
+        return copy;
+    }
+    public synchronized void restoreHistory(java.util.List<String[]> turns) {
+        history.clear();
+        if (turns != null) {
+            for (String[] turn : turns) {
+                if (turn != null && turn.length == 2 && turn[0] != null && turn[1] != null) {
+                    history.add(new String[]{turn[0], turn[1]});
+                }
+            }
+            while (history.size() > 6) history.remove(0);
+        }
+    }
 
 
     public OpenAiLanguageModel(String endpoint, String model, String authorization) {

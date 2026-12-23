@@ -14,6 +14,13 @@ import dev.myvu.sdk.ai.AiSession;
 import dev.myvu.sdk.ai.SpeechToText;
 import dev.myvu.sdk.util.SdkLog;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 /** Owns the always-on voice assistant for the foreground service. */
 final class AssistantController {
     static final String PREFS = "ai_credentials";
@@ -39,6 +46,13 @@ final class AssistantController {
     private OpenAiLanguageModel llm;
     private boolean currentHermes;
     private String status = "ждёт очки";
+    private final ExecutorService hermesExecutor = Executors.newSingleThreadExecutor();
+    private final Deque<String> hermesQueue = new ArrayDeque<>();
+    private final Object hermesLock = new Object();
+    private boolean hermesBusy;
+    private boolean hermesPending;
+    private OpenAiLanguageModel hermesLlm;
+    private List<String[]> savedHistory;
 
     AssistantController(Context context, MyvuClient client) {
         this.context = context.getApplicationContext();
@@ -127,7 +141,84 @@ final class AssistantController {
             SdkLog.warn("assistant: unavailable until glasses are ready");
             return;
         }
+        if (hermes) {
+            session.setAsyncTranscript(this::onHermesTranscript);
+        }
         session.requestVoiceStart();
+    }
+
+    private void onHermesTranscript(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        synchronized (hermesLock) {
+            hermesQueue.add(text.trim());
+            if (!hermesBusy) {
+                hermesBusy = true;
+                hermesPending = false;
+                hermesExecutor.execute(this::drainHermesQueue);
+            }
+        }
+        SdkLog.log("hermes: queued request");
+    }
+
+    private void drainHermesQueue() {
+        while (true) {
+            String next;
+            synchronized (hermesLock) {
+                next = hermesQueue.poll();
+                if (next == null) {
+                    hermesBusy = false;
+                    return;
+                }
+            }
+            handleHermesRequest(next);
+        }
+    }
+
+    private void handleHermesRequest(String question) {
+        OpenAiLanguageModel model;
+        synchronized (this) {
+            if (hermesLlm == null) {
+                try {
+                    SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                    hermesLlm = new OpenAiLanguageModel(
+                            value(p, PREF_HERMES_ENDPOINT, DEFAULT_HERMES_ENDPOINT),
+                            value(p, PREF_HERMES_MODEL, DEFAULT_HERMES_MODEL),
+                            value(p, PREF_HERMES_AUTH, ""));
+                } catch (RuntimeException e) {
+                    hermesLlm = null;
+                }
+            }
+            if (hermesLlm != null && savedHistory != null) {
+                hermesLlm.restoreHistory(savedHistory);
+                savedHistory = null;
+            }
+            model = hermesLlm;
+        }
+        if (model == null || !model.isReady()) {
+            showHermesAnswer("Hermes недоступен");
+            return;
+        }
+        try {
+            String answer = model.reply(question);
+            synchronized (this) { savedHistory = model.snapshotHistory(); }
+            showHermesAnswer(answer);
+        } catch (Exception e) {
+            SdkLog.error("hermes request failed", e);
+            showHermesAnswer("Hermes недоступен");
+        }
+    }
+
+    private void showHermesAnswer(String text) {
+        String display = text == null ? "" : text.trim();
+        if (display.isEmpty()) display = "Hermes недоступен";
+        if (display.length() > 500) display = display.substring(0, 500);
+        try {
+            if (client.state() == ConnectionState.READY) {
+                client.openTeleprompter(display, "Hermes");
+            }
+        } catch (RuntimeException e) {
+            SdkLog.error("hermes teleprompter failed", e);
+        }
     }
 
     synchronized void stopListening() {
@@ -155,6 +246,7 @@ final class AssistantController {
             session = null;
         }
         llm = null;
+        // hermesLlm is kept across normal AI re-attach so its history survives.
     }
 
     private static String value(SharedPreferences prefs, String key, String fallback) {
