@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.21] — 2026-12-24
+
+### Changed
+- A ring tap now sends two clicks separated by a 300 ms pause instead of a
+  single click.
+
 ## [0.4.20] — 2026-12-23
 
 ### Added

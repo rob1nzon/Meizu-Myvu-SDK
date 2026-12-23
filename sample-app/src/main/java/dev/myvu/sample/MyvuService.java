@@ -410,9 +410,19 @@ public class MyvuService extends Service {
             }
             return;
         }
+        if (gesture == 3) {
+            client.trackpadStart();
+            client.trackpadClick();
+            ringHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    client.trackpadClick();
+                    client.trackpadStop();
+                }
+            }, 300);
+            return;
+        }
         client.trackpadStart();
-        if (gesture == 3) client.trackpadClick();
-        else if (gesture == 1 || gesture == 2) client.trackpadSwipe(
+        if (gesture == 1 || gesture == 2) client.trackpadSwipe(
                 gesture == 1 ? 19 : 20, 100, 100, 100,
                 gesture == 1 ? 0 : 200, 0, gesture == 1 ? -600 : 600);
     }
