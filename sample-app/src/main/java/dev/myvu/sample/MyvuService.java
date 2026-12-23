@@ -56,6 +56,17 @@ public class MyvuService extends Service {
     private static volatile AssistantController assistant;
     private RingRemote ring;
     private final Handler ringHandler = new Handler(Looper.getMainLooper());
+    private static final long DOUBLE_CLICK_WINDOW_MS = 600;
+    private boolean ringDoubleClickPending;
+    private final Runnable ringSingleTapFallback = new Runnable() {
+        @Override public void run() {
+            ringDoubleClickPending = false;
+            if (client == null || client.state() != ConnectionState.READY) return;
+            client.trackpadStart();
+            client.trackpadClick();
+            client.trackpadStop();
+        }
+    };
     private final Handler shoppingHandler = new Handler(Looper.getMainLooper());
     private String ringMac;
     private String ringName;
@@ -411,14 +422,17 @@ public class MyvuService extends Service {
             return;
         }
         if (gesture == 3) {
-            client.trackpadStart();
-            client.trackpadClick();
-            ringHandler.postDelayed(new Runnable() {
-                @Override public void run() {
-                    client.trackpadClick();
-                    client.trackpadStop();
-                }
-            }, 300);
+            if (ringDoubleClickPending) {
+                ringDoubleClickPending = false;
+                ringHandler.removeCallbacks(ringSingleTapFallback);
+                client.trackpadStart();
+                client.trackpadDoubleClick();
+                client.trackpadStop();
+                return;
+            }
+            ringDoubleClickPending = true;
+            ringHandler.removeCallbacks(ringSingleTapFallback);
+            ringHandler.postDelayed(ringSingleTapFallback, DOUBLE_CLICK_WINDOW_MS);
             return;
         }
         client.trackpadStart();

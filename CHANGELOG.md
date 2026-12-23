@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.22] — 2026-12-24
+
+### Changed
+- Two separate single ring taps within 600 ms now send a single double click
+  to the glasses instead of two single clicks.
+
 ## [0.4.21] — 2026-12-24
 
 ### Changed
