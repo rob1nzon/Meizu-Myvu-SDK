@@ -34,6 +34,7 @@ public class MyvuService extends Service {
     public static final String ACTION_AI_VOICE = "dev.myvu.sample.AI_VOICE";
     public static final String ACTION_AI_STOP = "dev.myvu.sample.AI_STOP";
     public static final String ACTION_AI_CLEAR = "dev.myvu.sample.AI_CLEAR";
+    public static final String ACTION_HERMES_RESET = "dev.myvu.sample.HERMES_RESET";
     public static final String ACTION_SHOPPING_OPEN = "dev.myvu.sample.SHOPPING_OPEN";
     public static final String ACTION_SHOPPING_CLOSE = "dev.myvu.sample.SHOPPING_CLOSE";
     public static final String EXTRA_SHOPPING_TEXT = "shopping_text";
@@ -149,6 +150,10 @@ public class MyvuService extends Service {
         }
         if (ACTION_AI_CLEAR.equals(action)) {
             if (assistant != null) assistant.clearHistory();
+            return START_STICKY;
+        }
+        if (ACTION_HERMES_RESET.equals(action)) {
+            if (assistant != null) assistant.resetHermes();
             return START_STICKY;
         }
         if (ACTION_SHOPPING_OPEN.equals(action)) {

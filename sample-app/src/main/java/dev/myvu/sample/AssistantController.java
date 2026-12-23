@@ -221,6 +221,14 @@ final class AssistantController {
         }
     }
 
+    synchronized void resetHermes() {
+        synchronized (hermesLock) { hermesQueue.clear(); }
+        if (hermesLlm != null) hermesLlm.clearHistory();
+        savedHistory = null;
+        showHermesAnswer("Новая сессия Hermes");
+        SdkLog.log("hermes: session reset");
+    }
+
     synchronized void stopListening() {
         if (session != null) session.stop();
     }

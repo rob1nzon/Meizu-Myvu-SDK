@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.20] — 2026-12-23
+
+### Added
+- Added a "New Hermes session" button that clears the Hermes dialogue
+  history and shows a confirmation on the glasses.
+
 ## [0.4.19] — 2026-12-23
 
 ### Changed

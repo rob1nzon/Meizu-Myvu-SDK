@@ -164,6 +164,7 @@ public class MainActivity extends AppCompatActivity implements LogRingBuffer.Lis
             serviceAction(MyvuService.ACTION_AI_REFRESH);
         });
         features.addView(hermesSwitch);
+        root.addView(button("Новая сессия Hermes", v -> serviceAction(MyvuService.ACTION_HERMES_RESET)));
 
         shoppingButton = button("Список покупок", v -> showShoppingListDialog());
         root.addView(shoppingButton);
