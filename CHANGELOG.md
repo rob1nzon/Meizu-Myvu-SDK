@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.23] — 2026-12-24
+
+### Fixed
+- Ring swipes now stop the trackpad session after the swipe, matching taps.
+
 ## [0.4.22] — 2026-12-24
 
 ### Changed

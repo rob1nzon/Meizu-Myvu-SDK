@@ -435,10 +435,13 @@ public class MyvuService extends Service {
             ringHandler.postDelayed(ringSingleTapFallback, DOUBLE_CLICK_WINDOW_MS);
             return;
         }
-        client.trackpadStart();
-        if (gesture == 1 || gesture == 2) client.trackpadSwipe(
-                gesture == 1 ? 19 : 20, 100, 100, 100,
-                gesture == 1 ? 0 : 200, 0, gesture == 1 ? -600 : 600);
+        if (gesture == 1 || gesture == 2) {
+            client.trackpadStart();
+            client.trackpadSwipe(
+                    gesture == 1 ? 19 : 20, 100, 100, 100,
+                    gesture == 1 ? 0 : 200, 0, gesture == 1 ? -600 : 600);
+            client.trackpadStop();
+        }
     }
 
     @Override
